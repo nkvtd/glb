@@ -11,6 +11,8 @@ import { IodaReportsStrategy } from '../src/modules/scraping/strategies/ioda-rep
 import { MoeppStrategy } from '../src/modules/scraping/strategies/moepp.strategy.js';
 import { NbrmRatesStrategy } from '../src/modules/scraping/strategies/nbrm-rates.strategy.js';
 import { SensorCommunityStrategy } from '../src/modules/scraping/strategies/sensor-community.strategy.js';
+import { UhmrObservationsStrategy } from '../src/modules/scraping/strategies/uhmr-observations.strategy.js';
+import { hashExternalId } from '../src/modules/scraping/strategies/util/hash.js';
 import { WorldFiresStrategy } from '../src/modules/scraping/strategies/worldfires.strategy.js';
 import { at, present } from './util/assertions.js';
 import { withFrozenClock } from './util/clock.js';
@@ -30,6 +32,7 @@ import {
     measurement,
     sensor,
     station,
+    uhmrPage,
     worldFiresHotspot,
 } from './util/fixtures.js';
 
@@ -769,6 +772,359 @@ describe('SensorCommunityStrategy', () => {
                 makePacket(70, 34),
             ]);
             assert.equal(at(threeStations, 0).rawPayload.averages.pm10, 46.7);
+        });
+    });
+});
+
+describe('UhmrObservationsStrategy', () => {
+    const strategy = new UhmrObservationsStrategy(
+        'http://uhmr.test',
+        '*/30 * * * *',
+        resolver,
+    );
+
+    const boundaryPage = (
+        temperature: string,
+        speed: string,
+        precip: string,
+        snow: string,
+        station = 'Тест',
+    ): string =>
+        '<p><table id="" class="sortable"><thead><tr class="row1"><th class="col1 sorttable_alpha"></th></tr></thead><tbody>' +
+        '<tr class="row2"><td class="col1 sorttable_alpha">ИМЕ                  </td><td class="">ДЕН       </td><td class="">ВРЕМЕ</td><td class="">ПРИТИСОК</td><td class="">ТЕМПЕРАТУРА</td><td class="">ВЛАГА</td><td class="">БРЗИНА</td><td class="">ПРАВЕЦ           </td><td class="">ВРНЕЖИ</td><td class="">СНЕГ</td></tr>' +
+        '<tr class="row3"><td class="col1 sorttable_alpha">&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;-</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;-</td></tr>' +
+        `<tr class="row4"><td class="col1 sorttable_alpha">${station}</td><td class="">30.11.2026</td><td class="">14:00</td><td class="">     992</td><td class="">${temperature}</td><td class="">   70</td><td class="">${speed}</td><td class="">тишина           </td><td class="">${precip}</td><td class="">${snow}</td></tr>` +
+        '</tbody></table></p>';
+
+    describe('fetch()', () => {
+        it('fetches the raw HTML page', async () => {
+            await withFetch(
+                async () =>
+                    textResponse(uhmrPage, 200, {
+                        'Content-Type': 'text/html',
+                    }),
+                async () => {
+                    assert.equal(await strategy.fetch(), uhmrPage);
+                },
+            );
+        });
+
+        it('rejects non-OK responses', async () => {
+            await withFetch(
+                async () => textResponse('provider error', 500),
+                async () => {
+                    await assert.rejects(
+                        strategy.fetch(),
+                        /Fetch failed with status code 500: provider error/,
+                    );
+                },
+            );
+        });
+    });
+
+    describe('parse()', () => {
+        it('keeps only the newest observation per station, skipping the header, separator and valueless stations', async () => {
+            assert.equal(strategy.stateFeed, true);
+
+            const rows = await strategy.parse(uhmrPage);
+
+            assert.equal(rows.length, 6);
+            const labels = rows.map((row) => row.locationLabel);
+            assert.ok(!labels.includes('Ѓавато/Гевгелија'));
+
+            for (const row of rows) {
+                assert.equal(row.source, 'uhmr-observations');
+                assert.equal(row.category, 'weather');
+                assert.equal(
+                    row.startsAt?.toISOString(),
+                    '2026-11-30T13:00:00.000Z',
+                );
+                assert.equal(row.endsAt, null);
+                assert.equal(
+                    row.externalId,
+                    hashExternalId(
+                        row.locationLabel as string,
+                        '30.11.2026',
+                        '14:00',
+                    ),
+                );
+            }
+        });
+
+        it('marks threshold readings ongoing and normal readings omitted', async () => {
+            const rows = await strategy.parse(uhmrPage);
+            const byLabel = new Map(
+                rows.map((row) => [row.locationLabel, row]),
+            );
+
+            const stip = byLabel.get('Штип');
+            assert.equal(stip?.status, 'ongoing');
+            assert.equal(stip?.title, 'Силен ветер: Штип');
+            assert.equal(stip?.municipalityCode, null);
+            assert.equal(stip?.rawPayload.alert, 'wind');
+
+            const popovaSapka = byLabel.get('Попова Шапка/Тетово');
+            assert.equal(popovaSapka?.status, 'ongoing');
+            assert.equal(
+                popovaSapka?.title,
+                'Снежна покривка: Попова Шапка/Тетово',
+            );
+            assert.equal(popovaSapka?.rawPayload.alert, 'snow');
+            assert.equal(popovaSapka?.rawPayload.snowCm, 150);
+
+            const strumica = byLabel.get('Струмица');
+            assert.equal(strumica?.status, 'ongoing');
+            assert.equal(strumica?.title, 'Обилни врнежи: Струмица');
+
+            const karpos = byLabel.get('Скопје/Карпош');
+            assert.equal(karpos?.status, 'omitted');
+            assert.equal(
+                karpos?.title,
+                'Метеоролошко набљудување: Скопје/Карпош',
+            );
+            assert.equal(karpos?.municipalityCode, 'MK0080907');
+        });
+
+        it('formats concise Macedonian prose with normalized directions, тишина, missing values and decimal commas', async () => {
+            const rows = await strategy.parse(uhmrPage);
+            const byLabel = new Map(
+                rows.map((row) => [row.locationLabel, row]),
+            );
+
+            assert.equal(
+                byLabel.get('Скопје/Карпош')?.description,
+                'Автоматската станица Скопје/Карпош измери температура од 2,5 °C, притисок од 990 hPa и релативна влажност од 73%. Дува југ-југозападен ветер од 3,4 m/s.',
+            );
+            assert.equal(
+                byLabel.get('Штип')?.description,
+                'Измерен е силен северозападен ветер од 16,2 m/s. Автоматската станица Штип измери температура од 2,5 °C, притисок од 992 hPa и релативна влажност од 73%.',
+            );
+            assert.equal(
+                byLabel.get('Попова Шапка/Тетово')?.description,
+                'Измерена е снежна покривка од 150 cm. Автоматската станица Попова Шапка/Тетово измери температура од -7,6 °C. Времето е тивко, без ветер.',
+            );
+            assert.equal(
+                byLabel.get('Струмица')?.description,
+                'Измерени се обилни врнежи од 12,4 mm. Автоматската станица Струмица измери температура од 9,1 °C, притисок од 1002 hPa и релативна влажност од 88%. Дува југоисточен ветер од 4,2 m/s.',
+            );
+            assert.equal(
+                byLabel.get('Јажинце/Тетово')?.description,
+                'Автоматската станица Јажинце/Тетово измери температура од -0,9 °C. Забележани се врнежи од 0,1 mm.',
+            );
+            assert.equal(
+                byLabel.get('Лазарополе')?.description,
+                'Автоматската станица Лазарополе измери температура од -5,0 °C, притисок од 825 hPa и релативна влажност од 78%. Дува север-североисточен ветер од 1,2 m/s.',
+            );
+
+            const lazaro = byLabel.get('Лазарополе')?.rawPayload;
+            assert.equal(lazaro?.snowCm, null);
+            assert.equal(lazaro?.windDirection, 'север-североисток');
+
+            const jazince = byLabel.get('Јажинце/Тетово')?.rawPayload;
+            assert.equal(jazince?.windDirection, null);
+            assert.equal(jazince?.precipitationMm, 0.1);
+        });
+
+        it('pins every threshold at its exact boundary', async () => {
+            const parseBoundary = async (
+                temperature: string,
+                speed: string,
+                precip: string,
+                snow: string,
+            ) => {
+                const rows = await strategy.parse(
+                    boundaryPage(temperature, speed, precip, snow),
+                );
+                assert.equal(rows.length, 1);
+                return rows[0];
+            };
+
+            assert.equal(
+                (await parseBoundary(' 10.0      ', ' 14.0 ', '  0.0 ', '    '))
+                    ?.status,
+                'ongoing',
+            );
+            assert.equal(
+                (await parseBoundary(' 10.0      ', ' 13.9 ', '  0.0 ', '    '))
+                    ?.status,
+                'omitted',
+            );
+            assert.equal(
+                (await parseBoundary(' 10.0      ', '  0.0 ', ' 10.0 ', '    '))
+                    ?.status,
+                'ongoing',
+            );
+            assert.equal(
+                (await parseBoundary(' 10.0      ', '  0.0 ', '  9.9 ', '    '))
+                    ?.status,
+                'omitted',
+            );
+            assert.equal(
+                (await parseBoundary(' 35.0      ', '  0.0 ', '  0.0 ', '    '))
+                    ?.title,
+                'Високи температури: Тест',
+            );
+            assert.equal(
+                (await parseBoundary(' 34.9      ', '  0.0 ', '  0.0 ', '    '))
+                    ?.status,
+                'omitted',
+            );
+            assert.equal(
+                (await parseBoundary('-15.0      ', '  0.0 ', '  0.0 ', '    '))
+                    ?.title,
+                'Ниски температури: Тест',
+            );
+            assert.equal(
+                (await parseBoundary('-14.9      ', '  0.0 ', '  0.0 ', '    '))
+                    ?.status,
+                'omitted',
+            );
+            assert.equal(
+                (await parseBoundary('  5.0      ', '  0.0 ', '  0.0 ', '  20'))
+                    ?.status,
+                'ongoing',
+            );
+            assert.equal(
+                (await parseBoundary('  5.0      ', '  0.0 ', '  0.0 ', '  19'))
+                    ?.status,
+                'omitted',
+            );
+
+            const fractional = await parseBoundary(
+                '  5.0      ',
+                '  0.0 ',
+                '  0.0 ',
+                ' 12.5',
+            );
+            assert.equal(fractional?.status, 'omitted');
+            assert.equal(
+                fractional?.description,
+                'Автоматската станица Тест измери температура од 5,0 °C, притисок од 992 hPa и релативна влажност од 70%. Времето е тивко, без ветер. Снежната покривка изнесува 12,5 cm.',
+            );
+
+            const fractionalAlert = await parseBoundary(
+                '  5.0      ',
+                '  0.0 ',
+                '  0.0 ',
+                ' 20.5',
+            );
+            assert.equal(fractionalAlert?.status, 'ongoing');
+            assert.match(
+                fractionalAlert?.description ?? '',
+                /^Измерена е снежна покривка од 20,5 cm\./,
+            );
+        });
+
+        it('rejects pages without the sortable table', async () => {
+            await assert.rejects(
+                strategy.parse(
+                    '<html><body><p>no table here</p></body></html>',
+                ),
+                /UHMR observations table not found/,
+            );
+        });
+
+        it('resolves municipalities through station coordinates first, then the text cascade and the override map', async () => {
+            const coordsCalls: Array<{
+                lng: number | null | undefined;
+                lat: number | null | undefined;
+            }> = [];
+            const coordsAware = createFakeResolver({
+                coords: async (lng, lat) => {
+                    coordsCalls.push({ lng, lat });
+                    if (lng === 20.6958 && lat === 41.5372) {
+                        return { code: 'MK0060700', name: 'Маврово и Ростуша' };
+                    }
+                    return null;
+                },
+            });
+            const coordsStrategy = new UhmrObservationsStrategy(
+                'http://uhmr.test',
+                '*/30 * * * *',
+                coordsAware,
+            );
+
+            const rows = await coordsStrategy.parse(uhmrPage);
+            const byLabel = new Map(
+                rows.map((row) => [row.locationLabel, row]),
+            );
+
+            // The AMS point pins both the municipality and the exact geometry.
+            const lazaro = byLabel.get('Лазарополе');
+            assert.equal(lazaro?.municipalityCode, 'MK0060700');
+            assert.equal(lazaro?.geom, 'SRID=4326;POINT(20.6958 41.5372)');
+            assert.ok(
+                coordsCalls.some((c) => c.lng === 20.6958 && c.lat === 41.5372),
+            );
+
+            // Coordinates beat the text cascade when both can answer.
+            const textLosing = new UhmrObservationsStrategy(
+                'http://uhmr.test',
+                '*/30 * * * *',
+                createFakeResolver({
+                    text: () => 'MK9999900',
+                    coords: async () => ({ code: 'MK0010100', name: 'Велес' }),
+                }),
+            );
+            const stipRows = await textLosing.parse(uhmrPage);
+            const stipRow = stipRows.find(
+                (row) => row.locationLabel === 'Штип',
+            );
+            assert.equal(stipRow?.municipalityCode, 'MK0010100');
+            assert.equal(stipRow?.geom, 'SRID=4326;POINT(22.1803 41.753611)');
+
+            // Stations absent from the coordinate file fall through to the override map.
+            const mapStrategy = new UhmrObservationsStrategy(
+                'http://uhmr.test',
+                '*/30 * * * *',
+                createFakeResolver({}),
+            );
+            const rashce = await mapStrategy.parse(
+                boundaryPage(
+                    ' -2.0      ',
+                    '  0.0 ',
+                    '  0.0 ',
+                    '    ',
+                    'Рашче',
+                ),
+            );
+            assert.equal(rashce[0]?.municipalityCode, 'MK0080909');
+            assert.equal(rashce[0]?.geom, null);
+
+            // Unknown stations stay null.
+            const unknown = await mapStrategy.parse(
+                boundaryPage(' -2.0      ', '  0.0 ', '  0.0 ', '    '),
+            );
+            assert.equal(unknown[0]?.municipalityCode, null);
+        });
+
+        it('prefers the resolver over the curated override when both match', async () => {
+            const chatty = new UhmrObservationsStrategy(
+                'http://uhmr.test',
+                '*/30 * * * *',
+                createFakeResolver({ text: () => 'MK0060401' }),
+            );
+            const rows = await chatty.parse(
+                boundaryPage(
+                    ' -2.0      ',
+                    '  0.0 ',
+                    '  0.0 ',
+                    '    ',
+                    'Ростуше',
+                ),
+            );
+            assert.equal(rows[0]?.municipalityCode, 'MK0060401');
+        });
+
+        it('skips stations whose only reading is a zero precipitation', async () => {
+            const precipOnlyPage =
+                '<p><table id="" class="sortable"><thead><tr class="row1"><th class="col1 sorttable_alpha"></th></tr></thead><tbody>' +
+                '<tr class="row2"><td class="col1 sorttable_alpha">ИМЕ                  </td><td class="">ДЕН       </td><td class="">ВРЕМЕ</td><td class="">ПРИТИСОК</td><td class="">ТЕМПЕРАТУРА</td><td class="">ВЛАГА</td><td class="">БРЗИНА</td><td class="">ПРАВЕЦ           </td><td class="">ВРНЕЖИ</td><td class="">СНЕГ</td></tr>' +
+                '<tr class="row3"><td class="col1 sorttable_alpha">&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;-</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;-</td></tr>' +
+                '<tr class="row4"><td class="col1 sorttable_alpha">Пробна               </td><td class="">01.12.2026</td><td class="">01:00</td><td class="">        </td><td class="">           </td><td class="">     </td><td class="">      </td><td class="">/                </td><td class="">  0.0 </td><td class=""></td></tr>' +
+                '</tbody></table></p>';
+
+            assert.deepEqual(await strategy.parse(precipOnlyPage), []);
         });
     });
 });

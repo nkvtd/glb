@@ -11,6 +11,7 @@ import {
     BROWSER_JSON_HEADERS,
     fetchJson,
     fetchJsonOrNull,
+    fetchText,
 } from '../src/modules/scraping/strategies/util/fetch.js';
 import { formatEwktPoint } from '../src/modules/scraping/strategies/util/geo.js';
 import { hashExternalId } from '../src/modules/scraping/strategies/util/hash.js';
@@ -190,6 +191,33 @@ describe('scraping util: http', () => {
             () => fetchJsonOrNull('https://example.test/data', numberSchema),
         );
         assert.deepStrictEqual(result, { value: 3 });
+    });
+
+    it('fetches raw text bodies without JSON parsing', async () => {
+        await withFetch(
+            async () =>
+                textResponse('<p>hello</p>', 200, {
+                    'Content-Type': 'text/html',
+                }),
+            async () => {
+                assert.equal(
+                    await fetchText('https://example.test/html'),
+                    '<p>hello</p>',
+                );
+            },
+        );
+    });
+
+    it('throws the upstream status code and body for text fetches', async () => {
+        await withFetch(
+            async () => textResponse('unavailable', 503),
+            async () => {
+                await assert.rejects(
+                    fetchText('https://example.test/html'),
+                    /Fetch failed with status code 503: unavailable/,
+                );
+            },
+        );
     });
 });
 

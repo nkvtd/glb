@@ -1,9 +1,11 @@
 import type { z } from 'zod';
 
+export const BROWSER_USER_AGENT =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
 export const BROWSER_JSON_HEADERS: Readonly<Record<string, string>> = {
     Accept: 'application/json',
-    'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'User-Agent': BROWSER_USER_AGENT,
 };
 
 export type FetchJsonOptions = {
@@ -75,4 +77,18 @@ export async function fetchJsonOrNull<T>(
         return null;
     }
     return parseOkJson(response, schema, options?.rejectHtml === true);
+}
+
+export async function fetchText(
+    url: string | URL,
+    options?: FetchJsonOptions,
+): Promise<string> {
+    const response = await fetch(url, buildRequestInit(options));
+    if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(
+            `Fetch failed with status code ${response.status}: ${errorText}`,
+        );
+    }
+    return response.text();
 }

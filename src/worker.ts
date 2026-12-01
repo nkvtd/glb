@@ -17,6 +17,7 @@ import { OpstinaIlindenStrategy } from './modules/scraping/strategies/opstina-il
 import { OpstinaOhridStrategy } from './modules/scraping/strategies/opstina-ohrid.strategy.js';
 import { OpstinaVelesStrategy } from './modules/scraping/strategies/opstina-veles.strategy.js';
 import { SensorCommunityStrategy } from './modules/scraping/strategies/sensor-community.strategy.js';
+import { UhmrObservationsStrategy } from './modules/scraping/strategies/uhmr-observations.strategy.js';
 import { VodovodKumanovoStrategy } from './modules/scraping/strategies/vodovod-kumanovo.strategy.js';
 import { VodovodPrilepStrategy } from './modules/scraping/strategies/vodovod-prilep.strategy.js';
 import { VodovodSkopjeStrategy } from './modules/scraping/strategies/vodovod-skopje.strategy.js';
@@ -109,6 +110,11 @@ async function main() {
         new OpstinaOhridStrategy(
             'https://ohrid.gov.mk/wp-json/wp/v2/posts?categories=10&per_page=100&_fields=id,date,date_gmt,link,title,content',
             '*/30 * * * *',
+        ),
+        new UhmrObservationsStrategy(
+            'https://uhmr.gov.mk/aktuelni-podatoci/',
+            '*/30 * * * *',
+            resolver,
         ),
     ];
 
