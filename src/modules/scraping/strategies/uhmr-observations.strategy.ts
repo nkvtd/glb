@@ -18,6 +18,8 @@ const HEAVY_RAIN_MM = 10;
 const HEAT_C = 35;
 const COLD_C = -15;
 const DEEP_SNOW_CM = 20;
+const MAX_VALID_SNOW_CM = 180;
+const MAX_SNOW_STEP_CM = 40;
 
 const WIND_CALM = 'тишина';
 const NUMBER_RE = /^-?\d+(\.\d+)?$/;
@@ -83,12 +85,22 @@ const STATION_COORDINATES_MK: Record<string, { lng: number; lat: number }> = {
 const STATION_MUNICIPALITY_OVERRIDES_MK: Record<string, string> = {
     'Амзабегово/Св.Николе': 'MK0010800',
     Брајчино: 'MK0050900',
+    'Ѓавато/Гевгелија': 'MK0040100',
+    'Доброште/Тетово': 'MK0060800',
     Жировница: 'MK0060700',
     Коџалија: 'MK0040900',
     Куратица: 'MK0031000',
+    'Непроштено/Тетово': 'MK0060800',
     Претор: 'MK0050900',
     Рашче: 'MK0080909',
     Ростуше: 'MK0060700',
+    'Сенокос/Гостивар': 'MK0060300',
+    'Славеј/Прилеп': 'MK0050400',
+    'Стенче/Тетово': 'MK0060200',
+};
+
+const STATION_LABEL_OVERRIDES_MK: Record<string, string> = {
+    'Водоча/Брана': 'Водоча Брана',
 };
 
 type UhmrObservation = {
@@ -103,8 +115,13 @@ type UhmrObservation = {
     precipitationMm: number | null;
     snowCm: number | null;
     observedAtLocal: Date;
+};
+
+type ClassifiedObservation = UhmrObservation & {
     alert: UhmrObservationAlert | null;
 };
+
+type StationTrack = UhmrObservation[];
 
 export class UhmrObservationsStrategy
     implements ScrapingStrategy<string, UhmrObservationsReportInsert>
@@ -136,7 +153,7 @@ export class UhmrObservationsStrategy
             throw new Error('UHMR observations table not found on page');
         }
 
-        const newest = new Map<string, UhmrObservation>();
+        const tracks = new Map<string, StationTrack>();
 
         for (const rowMatch of table.matchAll(ROW_RE)) {
             const cells = [...(rowMatch[1] ?? '').matchAll(CELL_RE)].map(
@@ -154,70 +171,92 @@ export class UhmrObservationsStrategy
             );
             if (Number.isNaN(observedAtLocal.getTime())) continue;
 
-            const previous = newest.get(station);
-            if (previous && previous.observedAtLocal >= observedAtLocal) {
-                continue;
-            }
-
-            const windSpeedMs = this.parseNullableNumber(cells[6] ?? '');
-            const temperatureC = this.parseNullableNumber(cells[4] ?? '');
-            const precipitationMm = this.parseNullableNumber(cells[8] ?? '');
-            const snowCm = this.parseNullableNumber(cells[9] ?? '');
-
-            newest.set(station, {
+            const row: UhmrObservation = {
                 station,
                 day,
                 time,
                 pressureHpa: this.parseNullableNumber(cells[3] ?? ''),
-                temperatureC,
+                temperatureC: this.parseNullableNumber(cells[4] ?? ''),
                 humidityPct: this.parseNullableNumber(cells[5] ?? ''),
-                windSpeedMs,
+                windSpeedMs: this.parseNullableNumber(cells[6] ?? ''),
                 windDirection: this.parseWindDirection(cells[7] ?? ''),
-                precipitationMm,
-                snowCm,
+                precipitationMm: this.parseNullableNumber(cells[8] ?? ''),
+                snowCm: this.parseNullableNumber(cells[9] ?? ''),
                 observedAtLocal,
-                alert: this.classifyAlert({
-                    windSpeedMs,
-                    temperatureC,
-                    precipitationMm,
-                    snowCm,
-                }),
-            });
+            };
+
+            const track = tracks.get(station) ?? [];
+            tracks.set(station, track);
+            track.push(row);
+            track.sort(
+                (a, b) =>
+                    b.observedAtLocal.getTime() - a.observedAtLocal.getTime(),
+            );
+            if (track.length > 3) track.length = 3;
         }
 
         const now = new Date();
         const reports: UhmrObservationsReportInsert[] = [];
-        for (const observation of newest.values()) {
-            if (!this.hasAnyReading(observation)) continue;
-            const description = this.formatDescription(observation);
-            if (!description) continue;
-            const coordinates = STATION_COORDINATES_MK[observation.station];
-            const municipalityCode =
-                (coordinates
-                    ? (
-                          await this.resolver.resolveCoords(
-                              coordinates.lng,
-                              coordinates.lat,
-                          )
-                      )?.code
-                    : null) ??
-                this.resolver.resolveText(observation.station) ??
-                STATION_MUNICIPALITY_OVERRIDES_MK[observation.station] ??
-                null;
-            reports.push(
-                this.buildReport(
-                    observation,
-                    description,
-                    municipalityCode,
-                    now,
-                ),
-            );
+        for (const track of tracks.values()) {
+            if (track.length === 0) continue;
+            const station = track[0]?.station;
+            if (station === undefined) continue;
+
+            for (let index = 0; index < track.length; index += 1) {
+                const observation = track[index];
+                if (!observation || !this.hasAnyReading(observation)) continue;
+
+                const snowCm = this.sanitizeSnowCm(
+                    observation.snowCm,
+                    track[index + 1]?.snowCm ?? null,
+                );
+                const alert = this.classifyAlert({
+                    windSpeedMs: observation.windSpeedMs,
+                    temperatureC: observation.temperatureC,
+                    precipitationMm: observation.precipitationMm,
+                    snowCm,
+                });
+                const sanitized: ClassifiedObservation = {
+                    ...observation,
+                    snowCm,
+                    alert,
+                };
+                const label = this.formatStationLabel(station);
+                const description = this.formatDescription(sanitized, label);
+                if (!description) continue;
+
+                const coordinates = STATION_COORDINATES_MK[station];
+                const municipalityCode =
+                    (coordinates
+                        ? (
+                              await this.resolver.resolveCoords(
+                                  coordinates.lng,
+                                  coordinates.lat,
+                              )
+                          )?.code
+                        : null) ??
+                    STATION_MUNICIPALITY_OVERRIDES_MK[station] ??
+                    this.resolver.resolveText(station) ??
+                    null;
+
+                reports.push(
+                    this.buildReport(
+                        sanitized,
+                        label,
+                        description,
+                        municipalityCode,
+                        now,
+                    ),
+                );
+                break;
+            }
         }
         return reports;
     }
 
     private buildReport(
-        observation: UhmrObservation,
+        observation: ClassifiedObservation,
+        label: string,
         description: string,
         municipalityCode: string | null,
         now: Date,
@@ -243,10 +282,10 @@ export class UhmrObservationsStrategy
             externalId: hashExternalId(station, day, time),
             source: this.source,
             category: this.category,
-            title: this.formatTitle(alert, station),
+            title: this.formatTitle(alert, label),
             description,
             municipalityCode,
-            locationLabel: station,
+            locationLabel: label,
             geom: coordinates
                 ? formatEwktPoint(coordinates.lng, coordinates.lat)
                 : null,
@@ -283,7 +322,7 @@ export class UhmrObservationsStrategy
     }
 
     private parseWindDirection(raw: string): string | null {
-        const trimmed = raw.trim();
+        const trimmed = raw.trim().toLowerCase();
         if (!trimmed || trimmed === '/') return null;
         return trimmed.replace(/j/g, 'ј');
     }
@@ -348,9 +387,11 @@ export class UhmrObservationsStrategy
         return `${subject}: ${station}`;
     }
 
-    private formatDescription(observation: UhmrObservation): string {
+    private formatDescription(
+        observation: ClassifiedObservation,
+        label: string,
+    ): string {
         const {
-            station,
             alert,
             pressureHpa,
             temperatureC,
@@ -404,12 +445,12 @@ export class UhmrObservationsStrategy
         }
         if (measurements.length > 0) {
             parts.push(
-                `Автоматската станица ${station} измери ${this.joinFragments(measurements)}.`,
+                `Автоматската станица ${label} измери ${this.joinFragments(measurements)}.`,
             );
         }
 
         if (alert !== 'wind') {
-            if (windDirection === WIND_CALM) {
+            if (windDirection === WIND_CALM || windSpeedMs === 0) {
                 parts.push('Времето е тивко, без ветер.');
             } else if (windDirection !== null && windSpeedMs !== null) {
                 parts.push(
@@ -429,9 +470,15 @@ export class UhmrObservationsStrategy
             precipitationMm > 0 &&
             alert !== 'rain'
         ) {
-            parts.push(
-                `Забележани се врнежи од ${formatDecimalComma(precipitationMm, 1)} mm.`,
-            );
+            if (measurements.length === 0 && parts.length === 0) {
+                parts.push(
+                    `Автоматската станица ${label} забележа врнежи од ${formatDecimalComma(precipitationMm, 1)} mm.`,
+                );
+            } else {
+                parts.push(
+                    `Забележани се врнежи од ${formatDecimalComma(precipitationMm, 1)} mm.`,
+                );
+            }
         }
         if (snowCm !== null && snowCm > 0 && alert !== 'snow') {
             parts.push(
@@ -458,5 +505,33 @@ export class UhmrObservationsStrategy
         return Number.isInteger(snowCm)
             ? String(snowCm)
             : formatDecimalComma(snowCm, 1);
+    }
+
+    private formatStationLabel(station: string): string {
+        const override = STATION_LABEL_OVERRIDES_MK[station];
+        if (override) return override;
+
+        let label = station.replace(/_/g, ' ');
+        if (label.toLowerCase().startsWith('скопје/')) {
+            label = label.slice(label.indexOf('/') + 1);
+        } else if (label.includes('/')) {
+            label = label.slice(0, label.indexOf('/'));
+        }
+        return label.replace(/\s+/g, ' ').trim();
+    }
+
+    private sanitizeSnowCm(
+        snowCm: number | null,
+        prevSnowCm: number | null,
+    ): number | null {
+        if (snowCm === null) return null;
+        if (snowCm < 0 || snowCm > MAX_VALID_SNOW_CM) return null;
+        if (
+            prevSnowCm !== null &&
+            Math.abs(snowCm - prevSnowCm) >= MAX_SNOW_STEP_CM
+        ) {
+            return null;
+        }
+        return snowCm;
     }
 }

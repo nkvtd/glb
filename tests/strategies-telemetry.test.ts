@@ -783,18 +783,55 @@ describe('UhmrObservationsStrategy', () => {
         resolver,
     );
 
+    const UHMR_TABLE_HEAD =
+        '<p><table id="" class="sortable"><thead><tr class="row1"><th class="col1 sorttable_alpha"></th></tr></thead><tbody>' +
+        '<tr class="row2"><td class="col1 sorttable_alpha">ИМЕ                  </td><td class="">ДЕН       </td><td class="">ВРЕМЕ</td><td class="">ПРИТИСОК</td><td class="">ТЕМПЕРАТУРА</td><td class="">ВЛАГА</td><td class="">БРЗИНА</td><td class="">ПРАВЕЦ           </td><td class="">ВРНЕЖИ</td><td class="">СНЕГ</td></tr>' +
+        '<tr class="row3"><td class="col1 sorttable_alpha">&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;-</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;-</td></tr>';
+    const UHMR_TABLE_TAIL = '</tbody></table></p>';
+
+    const uhmrRow = (cells: {
+        station: string;
+        day?: string;
+        time?: string;
+        pressure?: string;
+        temperature?: string;
+        humidity?: string;
+        speed?: string;
+        direction?: string;
+        precip?: string;
+        snow?: string;
+    }): string =>
+        `<tr class="row4"><td class="col1 sorttable_alpha">${cells.station}</td>` +
+        `<td class="">${cells.day ?? '30.11.2026'}</td>` +
+        `<td class="">${cells.time ?? '14:00'}</td>` +
+        `<td class="">${cells.pressure ?? '     992'}</td>` +
+        `<td class="">${cells.temperature ?? ''}</td>` +
+        `<td class="">${cells.humidity ?? '   70'}</td>` +
+        `<td class="">${cells.speed ?? ''}</td>` +
+        `<td class="">${cells.direction ?? 'тишина           '}</td>` +
+        `<td class="">${cells.precip ?? ''}</td>` +
+        `<td class="">${cells.snow ?? ''}</td></tr>`;
+
     const boundaryPage = (
         temperature: string,
         speed: string,
         precip: string,
         snow: string,
         station = 'Тест',
+        direction = 'тишина           ',
+        time = '14:00',
     ): string =>
-        '<p><table id="" class="sortable"><thead><tr class="row1"><th class="col1 sorttable_alpha"></th></tr></thead><tbody>' +
-        '<tr class="row2"><td class="col1 sorttable_alpha">ИМЕ                  </td><td class="">ДЕН       </td><td class="">ВРЕМЕ</td><td class="">ПРИТИСОК</td><td class="">ТЕМПЕРАТУРА</td><td class="">ВЛАГА</td><td class="">БРЗИНА</td><td class="">ПРАВЕЦ           </td><td class="">ВРНЕЖИ</td><td class="">СНЕГ</td></tr>' +
-        '<tr class="row3"><td class="col1 sorttable_alpha">&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;-</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;-</td></tr>' +
-        `<tr class="row4"><td class="col1 sorttable_alpha">${station}</td><td class="">30.11.2026</td><td class="">14:00</td><td class="">     992</td><td class="">${temperature}</td><td class="">   70</td><td class="">${speed}</td><td class="">тишина           </td><td class="">${precip}</td><td class="">${snow}</td></tr>` +
-        '</tbody></table></p>';
+        UHMR_TABLE_HEAD +
+        uhmrRow({
+            station,
+            time,
+            temperature,
+            speed,
+            direction,
+            precip,
+            snow,
+        }) +
+        UHMR_TABLE_TAIL;
 
     describe('fetch()', () => {
         it('fetches the raw HTML page', async () => {
@@ -830,7 +867,7 @@ describe('UhmrObservationsStrategy', () => {
 
             assert.equal(rows.length, 6);
             const labels = rows.map((row) => row.locationLabel);
-            assert.ok(!labels.includes('Ѓавато/Гевгелија'));
+            assert.ok(!labels.includes('Ѓавато'));
 
             for (const row of rows) {
                 assert.equal(row.source, 'uhmr-observations');
@@ -843,7 +880,7 @@ describe('UhmrObservationsStrategy', () => {
                 assert.equal(
                     row.externalId,
                     hashExternalId(
-                        row.locationLabel as string,
+                        row.rawPayload.station,
                         '30.11.2026',
                         '14:00',
                     ),
@@ -863,12 +900,9 @@ describe('UhmrObservationsStrategy', () => {
             assert.equal(stip?.municipalityCode, null);
             assert.equal(stip?.rawPayload.alert, 'wind');
 
-            const popovaSapka = byLabel.get('Попова Шапка/Тетово');
+            const popovaSapka = byLabel.get('Попова Шапка');
             assert.equal(popovaSapka?.status, 'ongoing');
-            assert.equal(
-                popovaSapka?.title,
-                'Снежна покривка: Попова Шапка/Тетово',
-            );
+            assert.equal(popovaSapka?.title, 'Снежна покривка: Попова Шапка');
             assert.equal(popovaSapka?.rawPayload.alert, 'snow');
             assert.equal(popovaSapka?.rawPayload.snowCm, 150);
 
@@ -876,13 +910,12 @@ describe('UhmrObservationsStrategy', () => {
             assert.equal(strumica?.status, 'ongoing');
             assert.equal(strumica?.title, 'Обилни врнежи: Струмица');
 
-            const karpos = byLabel.get('Скопје/Карпош');
+            const karpos = byLabel.get('Карпош');
             assert.equal(karpos?.status, 'omitted');
-            assert.equal(
-                karpos?.title,
-                'Метеоролошко набљудување: Скопје/Карпош',
-            );
+            assert.equal(karpos?.title, 'Метеоролошко набљудување: Карпош');
             assert.equal(karpos?.municipalityCode, 'MK0080907');
+            assert.equal(karpos?.locationLabel, 'Карпош');
+            assert.equal(karpos?.rawPayload.station, 'Скопје/Карпош');
         });
 
         it('formats concise Macedonian prose with normalized directions, тишина, missing values and decimal commas', async () => {
@@ -892,24 +925,24 @@ describe('UhmrObservationsStrategy', () => {
             );
 
             assert.equal(
-                byLabel.get('Скопје/Карпош')?.description,
-                'Автоматската станица Скопје/Карпош измери температура од 2,5 °C, притисок од 990 hPa и релативна влажност од 73%. Дува југ-југозападен ветер од 3,4 m/s.',
+                byLabel.get('Карпош')?.description,
+                'Автоматската станица Карпош измери температура од 2,5 °C, притисок од 990 hPa и релативна влажност од 73%. Дува југ-југозападен ветер од 3,4 m/s.',
             );
             assert.equal(
                 byLabel.get('Штип')?.description,
                 'Измерен е силен северозападен ветер од 16,2 m/s. Автоматската станица Штип измери температура од 2,5 °C, притисок од 992 hPa и релативна влажност од 73%.',
             );
             assert.equal(
-                byLabel.get('Попова Шапка/Тетово')?.description,
-                'Измерена е снежна покривка од 150 cm. Автоматската станица Попова Шапка/Тетово измери температура од -7,6 °C. Времето е тивко, без ветер.',
+                byLabel.get('Попова Шапка')?.description,
+                'Измерена е снежна покривка од 150 cm. Автоматската станица Попова Шапка измери температура од -7,6 °C. Времето е тивко, без ветер.',
             );
             assert.equal(
                 byLabel.get('Струмица')?.description,
                 'Измерени се обилни врнежи од 12,4 mm. Автоматската станица Струмица измери температура од 9,1 °C, притисок од 1002 hPa и релативна влажност од 88%. Дува југоисточен ветер од 4,2 m/s.',
             );
             assert.equal(
-                byLabel.get('Јажинце/Тетово')?.description,
-                'Автоматската станица Јажинце/Тетово измери температура од -0,9 °C. Забележани се врнежи од 0,1 mm.',
+                byLabel.get('Јажинце')?.description,
+                'Автоматската станица Јажинце измери температура од -0,9 °C. Забележани се врнежи од 0,1 mm.',
             );
             assert.equal(
                 byLabel.get('Лазарополе')?.description,
@@ -920,7 +953,7 @@ describe('UhmrObservationsStrategy', () => {
             assert.equal(lazaro?.snowCm, null);
             assert.equal(lazaro?.windDirection, 'север-североисток');
 
-            const jazince = byLabel.get('Јажинце/Тетово')?.rawPayload;
+            const jazince = byLabel.get('Јажинце')?.rawPayload;
             assert.equal(jazince?.windDirection, null);
             assert.equal(jazince?.precipitationMm, 0.1);
         });
@@ -1024,7 +1057,7 @@ describe('UhmrObservationsStrategy', () => {
             );
         });
 
-        it('resolves municipalities through station coordinates first, then the text cascade and the override map', async () => {
+        it('resolves municipalities through station coordinates, then the curated map, then the text cascade', async () => {
             const coordsCalls: Array<{
                 lng: number | null | undefined;
                 lat: number | null | undefined;
@@ -1098,31 +1131,339 @@ describe('UhmrObservationsStrategy', () => {
             assert.equal(unknown[0]?.municipalityCode, null);
         });
 
-        it('prefers the resolver over the curated override when both match', async () => {
-            const chatty = new UhmrObservationsStrategy(
+        // The coordinate table and the curated map are disjoint by design — stations with official AMS coordinates never enter the map — so a direct coords-vs-map conflict cannot occur with real station names; each ?? hop of the cascade is pinned where it is reachable.
+        it('resolves municipalities via coords, then the curated map, then text', async () => {
+            const precedence = new UhmrObservationsStrategy(
                 'http://uhmr.test',
                 '*/30 * * * *',
-                createFakeResolver({ text: () => 'MK0060401' }),
+                createFakeResolver({
+                    text: () => 'MK0060900',
+                    coords: async () => ({ code: 'MK0010100', name: 'Велес' }),
+                }),
             );
-            const rows = await chatty.parse(
+
+            const dobroshte = await precedence.parse(
                 boundaryPage(
                     ' -2.0      ',
                     '  0.0 ',
                     '  0.0 ',
                     '    ',
-                    'Ростуше',
+                    'Доброште/Тетово',
                 ),
             );
-            assert.equal(rows[0]?.municipalityCode, 'MK0060401');
+            assert.equal(dobroshte[0]?.municipalityCode, 'MK0060800');
+
+            const tetovo = await precedence.parse(
+                boundaryPage(
+                    ' -2.0      ',
+                    '  0.0 ',
+                    '  0.0 ',
+                    '    ',
+                    'Тетово',
+                ),
+            );
+            assert.equal(tetovo[0]?.municipalityCode, 'MK0010100');
+            assert.equal(tetovo[0]?.geom, 'SRID=4326;POINT(20.965024 41.9861)');
+        });
+
+        it('cleans display labels while keeping the raw station name', async () => {
+            const labelPage =
+                UHMR_TABLE_HEAD +
+                uhmrRow({ station: 'Славеј/Прилеп' }) +
+                uhmrRow({ station: 'Скопје/Карпош' }) +
+                uhmrRow({ station: 'Скопје/Зајчев Рид' }) +
+                uhmrRow({ station: 'Јасен/Скопје' }) +
+                uhmrRow({ station: 'Турија_Брана' }) +
+                uhmrRow({ station: 'Водоча/Брана' }) +
+                uhmrRow({ station: 'Водоча/Струмица' }) +
+                UHMR_TABLE_TAIL;
+
+            const rows = await strategy.parse(labelPage);
+            const byLabel = new Map(
+                rows.map((row) => [row.locationLabel, row]),
+            );
+
+            assert.ok(byLabel.has('Славеј'));
+            assert.equal(
+                byLabel.get('Славеј')?.title,
+                'Метеоролошко набљудување: Славеј',
+            );
+            assert.equal(
+                byLabel.get('Славеј')?.rawPayload.station,
+                'Славеј/Прилеп',
+            );
+            assert.ok(byLabel.has('Карпош'));
+            assert.ok(byLabel.has('Зајчев Рид'));
+            assert.ok(byLabel.has('Јасен'));
+            assert.ok(byLabel.has('Турија Брана'));
+            assert.ok(byLabel.has('Водоча Брана'));
+            assert.ok(byLabel.has('Водоча'));
+        });
+
+        it('resolves Village/City overrides before the fuzzy text cascade', async () => {
+            const villagePage =
+                UHMR_TABLE_HEAD +
+                uhmrRow({ station: 'Доброште/Тетово' }) +
+                uhmrRow({ station: 'Непроштено/Тетово' }) +
+                uhmrRow({ station: 'Стенче/Тетово' }) +
+                uhmrRow({ station: 'Сенокос/Гостивар' }) +
+                uhmrRow({ station: 'Ѓавато/Гевгелија' }) +
+                uhmrRow({ station: 'Славеј/Прилеп' }) +
+                UHMR_TABLE_TAIL;
+
+            const wrongCity = new UhmrObservationsStrategy(
+                'http://uhmr.test',
+                '*/30 * * * *',
+                createFakeResolver({ text: () => 'MK0060900' }),
+            );
+            const rows = await wrongCity.parse(villagePage);
+            const byLabel = new Map(
+                rows.map((row) => [row.locationLabel, row]),
+            );
+
+            assert.equal(
+                byLabel.get('Доброште')?.municipalityCode,
+                'MK0060800',
+            );
+            assert.equal(
+                byLabel.get('Непроштено')?.municipalityCode,
+                'MK0060800',
+            );
+            assert.equal(byLabel.get('Стенче')?.municipalityCode, 'MK0060200');
+            assert.equal(byLabel.get('Сенокос')?.municipalityCode, 'MK0060300');
+            assert.equal(byLabel.get('Ѓавато')?.municipalityCode, 'MK0040100');
+            assert.equal(byLabel.get('Славеј')?.municipalityCode, 'MK0050400');
+        });
+
+        it('filters implausible snow readings before alerting', async () => {
+            const constantPage =
+                UHMR_TABLE_HEAD +
+                uhmrRow({
+                    station: 'Градско',
+                    time: '17:00',
+                    temperature: ' -2.0      ',
+                    snow: ' 150',
+                }) +
+                uhmrRow({
+                    station: 'Градско',
+                    time: '18:00',
+                    temperature: ' -2.0      ',
+                    snow: '150',
+                }) +
+                UHMR_TABLE_TAIL;
+            const constant = await strategy.parse(constantPage);
+            assert.equal(constant.length, 1);
+            assert.equal(constant[0]?.rawPayload.snowCm, 150);
+            assert.equal(constant[0]?.rawPayload.alert, 'snow');
+            assert.equal(constant[0]?.status, 'ongoing');
+
+            const spikePage =
+                UHMR_TABLE_HEAD +
+                uhmrRow({
+                    station: 'Градско',
+                    time: '17:00',
+                    temperature: ' -2.0      ',
+                    snow: '  0',
+                }) +
+                uhmrRow({
+                    station: 'Градско',
+                    time: '18:00',
+                    temperature: ' -2.0      ',
+                    snow: '188',
+                }) +
+                UHMR_TABLE_TAIL;
+            const spike = await strategy.parse(spikePage);
+            assert.equal(spike.length, 1);
+            assert.equal(spike[0]?.rawPayload.snowCm, null);
+            assert.equal(spike[0]?.rawPayload.alert, null);
+
+            const tooDeep = await strategy.parse(
+                boundaryPage(
+                    ' -2.0      ',
+                    '  0.0 ',
+                    '  0.0 ',
+                    ' 200',
+                    'Битола',
+                ),
+            );
+            assert.equal(tooDeep[0]?.rawPayload.snowCm, null);
+
+            const snowPage =
+                UHMR_TABLE_HEAD +
+                uhmrRow({
+                    station: 'Попова Шапка/Тетово',
+                    time: '17:00',
+                    temperature: ' -7.0      ',
+                    snow: ' 20',
+                }) +
+                uhmrRow({
+                    station: 'Попова Шапка/Тетово',
+                    time: '18:00',
+                    temperature: ' -7.0      ',
+                    snow: ' 25',
+                }) +
+                UHMR_TABLE_TAIL;
+            const snow = await strategy.parse(snowPage);
+            assert.equal(snow[0]?.rawPayload.alert, 'snow');
+            assert.equal(snow[0]?.status, 'ongoing');
+            assert.equal(snow[0]?.rawPayload.snowCm, 25);
+        });
+
+        it('falls back to the previous reading when the newest row is a dataless skeleton', async () => {
+            const skeletonPage =
+                UHMR_TABLE_HEAD +
+                uhmrRow({
+                    station: 'Ѓавато/Гевгелија',
+                    time: '23:00',
+                    pressure: '     1024',
+                    temperature: '  6.9      ',
+                    humidity: '   25',
+                    speed: '  7.7 ',
+                    direction: 'север           ',
+                    precip: '  0.0 ',
+                }) +
+                uhmrRow({
+                    station: 'Ѓавато/Гевгелија',
+                    day: '01.12.2026',
+                    time: '00:00',
+                    pressure: '',
+                    temperature: '',
+                    humidity: '',
+                    speed: '',
+                    direction: 'тишина           ',
+                    precip: '',
+                    snow: '',
+                }) +
+                UHMR_TABLE_TAIL;
+
+            const rows = await strategy.parse(skeletonPage);
+
+            assert.equal(rows.length, 1);
+            const row = rows[0];
+            assert.equal(row?.locationLabel, 'Ѓавато');
+            assert.equal(row?.rawPayload.station, 'Ѓавато/Гевгелија');
+            assert.equal(row?.rawPayload.day, '30.11.2026');
+            assert.equal(row?.rawPayload.time, '23:00');
+            assert.equal(
+                row?.startsAt?.toISOString(),
+                '2026-11-30T22:00:00.000Z',
+            );
+            assert.equal(
+                row?.externalId,
+                hashExternalId('Ѓавато/Гевгелија', '30.11.2026', '23:00'),
+            );
+            assert.equal(row?.rawPayload.pressureHpa, 1024);
+            assert.equal(row?.rawPayload.windSpeedMs, 7.7);
+            assert.equal(row?.status, 'omitted');
+            // The skeleton hour never becomes a report.
+            assert.ok(!rows.some((r) => r.rawPayload.time === '00:00'));
+        });
+
+        it('falls back two hours when the newest two rows are both dataless skeletons', async () => {
+            const doubleSkeletonPage =
+                UHMR_TABLE_HEAD +
+                uhmrRow({
+                    station: 'Кратово',
+                    time: '22:00',
+                    pressure: '     956',
+                    temperature: ' -5.1      ',
+                    humidity: '   88',
+                    speed: '  1.3 ',
+                    direction: 'исток-североисток',
+                    precip: '  0.0 ',
+                }) +
+                uhmrRow({
+                    station: 'Кратово',
+                    time: '23:00',
+                    pressure: '',
+                    temperature: '',
+                    humidity: '',
+                    speed: '',
+                    direction: 'тишина           ',
+                    precip: '',
+                    snow: '',
+                }) +
+                uhmrRow({
+                    station: 'Кратово',
+                    day: '01.12.2026',
+                    time: '00:00',
+                    pressure: '',
+                    temperature: '',
+                    humidity: '',
+                    speed: '',
+                    direction: 'тишина           ',
+                    precip: '',
+                    snow: '',
+                }) +
+                UHMR_TABLE_TAIL;
+
+            const rows = await strategy.parse(doubleSkeletonPage);
+
+            assert.equal(rows.length, 1);
+            const row = rows[0];
+            assert.equal(row?.locationLabel, 'Кратово');
+            assert.equal(row?.rawPayload.time, '22:00');
+            assert.equal(row?.rawPayload.temperatureC, -5.1);
+            assert.equal(
+                row?.externalId,
+                hashExternalId('Кратово', '30.11.2026', '22:00'),
+            );
+            assert.ok(!rows.some((r) => r.rawPayload.time === '23:00'));
+            assert.ok(!rows.some((r) => r.rawPayload.time === '00:00'));
+        });
+
+        it('renders a calm sentence at zero wind speed with a compass direction', async () => {
+            const rows = await strategy.parse(
+                boundaryPage(
+                    ' -2.0      ',
+                    '  0.0 ',
+                    '  0.0 ',
+                    '    ',
+                    'Тест',
+                    'север',
+                ),
+            );
+            const description = rows[0]?.description ?? '';
+            assert.ok(description.endsWith('Времето е тивко, без ветер.'));
+            assert.ok(!description.includes('0,0 m/s'));
+        });
+
+        it('names precipitation-only descriptions after the station', async () => {
+            const precipOnly =
+                UHMR_TABLE_HEAD +
+                uhmrRow({
+                    station: 'Лакавица/Гостивар',
+                    pressure: '',
+                    temperature: '',
+                    humidity: '',
+                    speed: '',
+                    direction: '/',
+                    precip: '  0.6 ',
+                }) +
+                UHMR_TABLE_TAIL;
+
+            const rows = await strategy.parse(precipOnly);
+            assert.equal(rows[0]?.locationLabel, 'Лакавица');
+            assert.equal(
+                rows[0]?.description,
+                'Автоматската станица Лакавица забележа врнежи од 0,6 mm.',
+            );
         });
 
         it('skips stations whose only reading is a zero precipitation', async () => {
             const precipOnlyPage =
-                '<p><table id="" class="sortable"><thead><tr class="row1"><th class="col1 sorttable_alpha"></th></tr></thead><tbody>' +
-                '<tr class="row2"><td class="col1 sorttable_alpha">ИМЕ                  </td><td class="">ДЕН       </td><td class="">ВРЕМЕ</td><td class="">ПРИТИСОК</td><td class="">ТЕМПЕРАТУРА</td><td class="">ВЛАГА</td><td class="">БРЗИНА</td><td class="">ПРАВЕЦ           </td><td class="">ВРНЕЖИ</td><td class="">СНЕГ</td></tr>' +
-                '<tr class="row3"><td class="col1 sorttable_alpha">&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;-</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;&#8212;&#8212;&#8212;&#8212;&#8211;</td><td class="">&#8212;&#8212;</td><td class="">&#8212;-</td></tr>' +
-                '<tr class="row4"><td class="col1 sorttable_alpha">Пробна               </td><td class="">01.12.2026</td><td class="">01:00</td><td class="">        </td><td class="">           </td><td class="">     </td><td class="">      </td><td class="">/                </td><td class="">  0.0 </td><td class=""></td></tr>' +
-                '</tbody></table></p>';
+                UHMR_TABLE_HEAD +
+                uhmrRow({
+                    station: 'Пробна',
+                    time: '01:00',
+                    pressure: '',
+                    temperature: '',
+                    humidity: '',
+                    speed: '',
+                    direction: '/',
+                    precip: '  0.0 ',
+                }) +
+                UHMR_TABLE_TAIL;
 
             assert.deepEqual(await strategy.parse(precipOnlyPage), []);
         });
