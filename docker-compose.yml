@@ -93,8 +93,6 @@ services:
     networks:
       - default
       - edge-proxy
-    labels:
-      - "com.centurylinklabs.watchtower.enable=true"
   worker:
     container_name: glb-worker
     image: ghcr.io/nkvtd/glb:latest
@@ -127,8 +125,6 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    labels:
-      - "com.centurylinklabs.watchtower.enable=true"
 
 volumes:
   postgres_data:

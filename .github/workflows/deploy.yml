@@ -1,0 +1,40 @@
+name: Deploy with Arcane
+
+on:
+  workflow_run:
+    workflows: ["Build and Push Docker Image"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    if: >
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.actor.login != 'dependabot[bot]'
+      )
+    permissions:
+      id-token: write
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci
+          ping: ${{ secrets.TS_TARGET_IP }}
+          log-mode: quiet
+
+      - name: Trigger Arcane redeploy
+        env:
+          WEBHOOK_URL: ${{ secrets.ARCANE_WEBHOOK_URL }}
+        run: curl -fsS -X POST "$WEBHOOK_URL"
