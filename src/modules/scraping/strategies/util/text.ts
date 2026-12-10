@@ -44,6 +44,54 @@ export function formatSummarySentences(sentences: readonly string[]): string {
     return ensurePeriod(selected.join(' '));
 }
 
+export function scanCapitalizedList(
+    tail: string,
+    options?: { stopWords?: ReadonlySet<string> },
+): string[] {
+    const stopWords = options?.stopWords;
+    const words = tail.split(/\s+/u);
+    const items: string[] = [];
+    let current: string[] = [];
+
+    for (let i = 0; i < words.length; i++) {
+        const word = words[i] ?? '';
+        const trimmed = word.replace(/[.,;:]+$/u, '');
+        if (trimmed === '') break;
+        if (stopWords?.has(trimmed) === true) break;
+
+        if (trimmed === 'и' || trimmed === 'И') {
+            const next = (words[i + 1] ?? '').replace(/[.,;:]+$/u, '');
+            if (/^\p{Lu}\p{L}+/u.test(next) && !stopWords?.has(next)) {
+                current.push('и');
+                continue;
+            }
+            break;
+        }
+
+        if (!/^\p{Lu}\p{L}+/u.test(trimmed)) break;
+
+        current.push(trimmed);
+        if (trimmed !== word) {
+            items.push(current.join(' '));
+            current = [];
+        }
+    }
+
+    if (current.length > 0) items.push(current.join(' '));
+    return items.map((item) => capitalizeFirst(item));
+}
+
+export function formatMacedonianList(items: readonly string[]): string | null {
+    if (items.length === 0) return null;
+
+    const last = items.at(-1);
+    if (last === undefined) return null;
+
+    const head = items.slice(0, -1).join(', ');
+    const joiner = /\sи\s/u.test(last) ? ', ' : ' и ';
+    return `${head ? `${head}${joiner}` : ''}${last}`;
+}
+
 export function formatDecimalComma(value: number, decimals: number): string {
     return value.toFixed(decimals).replace('.', ',');
 }

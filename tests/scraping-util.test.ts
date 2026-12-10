@@ -31,8 +31,10 @@ import {
     decodeHtmlText,
     ensurePeriod,
     formatDecimalComma,
+    formatMacedonianList,
     formatPercentComma,
     formatSummarySentences,
+    scanCapitalizedList,
     splitSentences,
     toTitleCase,
 } from '../src/modules/scraping/strategies/util/text.js';
@@ -483,6 +485,73 @@ describe('scraping util: text', () => {
         );
         assert.strictEqual(decodeHtmlText('цена 3,5 л'), 'цена 3,5 л');
         assert.strictEqual(decodeHtmlText('&ndash;&hellip;&#8222;'), '–..."');
+    });
+
+    it('scans capitalized list tails with и-joined runs and stop words', () => {
+        assert.deepStrictEqual(
+            scanCapitalizedList('Рич, Попчево, Белотино и Вељуса'),
+            ['Рич', 'Попчево', 'Белотино и Вељуса'],
+        );
+        assert.deepStrictEqual(
+            scanCapitalizedList(
+                'Белчишта, Ботун, Лешани, Ново Село, Долно и Горно Средорече, Грко Поле',
+            ),
+            [
+                'Белчишта',
+                'Ботун',
+                'Лешани',
+                'Ново Село',
+                'Долно и Горно Средорече',
+                'Грко Поле',
+            ],
+        );
+        assert.deepStrictEqual(
+            scanCapitalizedList('Рич, Попчево и Белотино не е исправна'),
+            ['Рич', 'Попчево и Белотино'],
+        );
+        assert.deepStrictEqual(scanCapitalizedList('Рич, Попчево.'), [
+            'Рич',
+            'Попчево',
+        ]);
+        assert.deepStrictEqual(scanCapitalizedList(''), []);
+        assert.deepStrictEqual(
+            scanCapitalizedList('Општина Струмица', {
+                stopWords: new Set(['Општина']),
+            }),
+            [],
+        );
+        assert.deepStrictEqual(
+            scanCapitalizedList('Рич Општина Струмица', {
+                stopWords: new Set(['Општина']),
+            }),
+            ['Рич'],
+        );
+    });
+
+    it('does not leave a dangling и before a stop word', () => {
+        assert.deepStrictEqual(
+            scanCapitalizedList('Рич и Општина Струмица', {
+                stopWords: new Set(['Општина']),
+            }),
+            ['Рич'],
+        );
+    });
+
+    it('formats Macedonian lists with the final и joiner', () => {
+        assert.strictEqual(formatMacedonianList([]), null);
+        assert.strictEqual(formatMacedonianList(['Рич']), 'Рич');
+        assert.strictEqual(
+            formatMacedonianList(['Рич', 'Попчево']),
+            'Рич и Попчево',
+        );
+        assert.strictEqual(
+            formatMacedonianList(['Рич', 'Попчево и Белотино']),
+            'Рич, Попчево и Белотино',
+        );
+        assert.strictEqual(
+            formatMacedonianList(['Рич', 'Попчево', 'Белотино и Вељуса']),
+            'Рич, Попчево, Белотино и Вељуса',
+        );
     });
 });
 

@@ -15,6 +15,7 @@ import { NbrmRatesStrategy } from './modules/scraping/strategies/nbrm-rates.stra
 import { OpstinaDebrcaStrategy } from './modules/scraping/strategies/opstina-debrca.strategy.js';
 import { OpstinaIlindenStrategy } from './modules/scraping/strategies/opstina-ilinden.strategy.js';
 import { OpstinaOhridStrategy } from './modules/scraping/strategies/opstina-ohrid.strategy.js';
+import { OpstinaStrumicaStrategy } from './modules/scraping/strategies/opstina-strumica.strategy.js';
 import { OpstinaVelesStrategy } from './modules/scraping/strategies/opstina-veles.strategy.js';
 import { SensorCommunityStrategy } from './modules/scraping/strategies/sensor-community.strategy.js';
 import { UhmrObservationsStrategy } from './modules/scraping/strategies/uhmr-observations.strategy.js';
@@ -109,6 +110,10 @@ async function main() {
         ),
         new OpstinaOhridStrategy(
             'https://ohrid.gov.mk/wp-json/wp/v2/posts?categories=10&per_page=100&_fields=id,date,date_gmt,link,title,content',
+            '*/30 * * * *',
+        ),
+        new OpstinaStrumicaStrategy(
+            'https://strumica.gov.mk/wp-json/wp/v2/posts?search=%D0%B2%D0%BE%D0%B4%D0%B0&per_page=20&_fields=id,date,date_gmt,link,title,content',
             '*/30 * * * *',
         ),
         new UhmrObservationsStrategy(

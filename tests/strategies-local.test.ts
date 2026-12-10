@@ -6,6 +6,7 @@ import { MeteoalarmStrategy } from '../src/modules/scraping/strategies/meteoalar
 import { OpstinaDebrcaStrategy } from '../src/modules/scraping/strategies/opstina-debrca.strategy.js';
 import { OpstinaIlindenStrategy } from '../src/modules/scraping/strategies/opstina-ilinden.strategy.js';
 import { OpstinaOhridStrategy } from '../src/modules/scraping/strategies/opstina-ohrid.strategy.js';
+import { OpstinaStrumicaStrategy } from '../src/modules/scraping/strategies/opstina-strumica.strategy.js';
 import { OpstinaVelesStrategy } from '../src/modules/scraping/strategies/opstina-veles.strategy.js';
 import { VodovodKumanovoStrategy } from '../src/modules/scraping/strategies/vodovod-kumanovo.strategy.js';
 import { VodovodPrilepStrategy } from '../src/modules/scraping/strategies/vodovod-prilep.strategy.js';
@@ -24,6 +25,8 @@ import {
     kumanovoPost,
     ohridPost,
     prilepPost,
+    strumicaAllClearPost,
+    strumicaPost,
     velesPost,
 } from './util/fixtures.js';
 
@@ -3405,6 +3408,1135 @@ describe('OpstinaOhridStrategy', () => {
 
                 assert.deepEqual(await strategy.parse(noise), []);
             });
+        });
+    });
+});
+
+describe('OpstinaStrumicaStrategy', () => {
+    const strategy = new OpstinaStrumicaStrategy(
+        'https://strumica.test/wp-json/wp/v2/posts?search=%D0%B2%D0%BE%D0%B4%D0%B0&per_page=20',
+        '*/30 * * * *',
+    );
+
+    describe('fetch()', () => {
+        it('fetches and validates the upstream payload', async () => {
+            await withFetch(
+                async () => jsonResponse([strumicaPost]),
+                async () => {
+                    const result = await strategy.fetch();
+                    assert.ok(Array.isArray(result));
+                },
+            );
+        });
+
+        it('sends a browser JSON request', async () => {
+            await withFetch(
+                async (input, init) => {
+                    assert.equal(String(input), strategy.url);
+                    const headers = new Headers(init?.headers);
+                    assert.equal(headers.get('accept'), 'application/json');
+                    assert.match(String(headers.get('user-agent')), /Mozilla/u);
+                    return jsonResponse([strumicaPost]);
+                },
+                async () => {
+                    await strategy.fetch();
+                },
+            );
+        });
+
+        it('rejects non-OK responses', async () => {
+            await withFetch(
+                async () => textResponse('provider error', 406),
+                async () => {
+                    await assert.rejects(
+                        strategy.fetch(),
+                        /Fetch failed with status code 406: provider error/,
+                    );
+                },
+            );
+        });
+
+        it('rejects server errors', async () => {
+            await withFetch(
+                async () => textResponse('server error', 500),
+                async () => {
+                    await assert.rejects(
+                        strategy.fetch(),
+                        /Fetch failed with status code 500: server error/,
+                    );
+                },
+            );
+        });
+    });
+
+    describe('parse()', () => {
+        const makePost = (
+            id: number,
+            title: string,
+            body: string,
+            dateGmt: string,
+        ) => ({
+            id,
+            date: dateGmt,
+            date_gmt: dateGmt,
+            link: `https://strumica.gov.mk/post-${id}/`,
+            title: { rendered: title },
+            content: { rendered: body },
+        });
+
+        const villageBanPost = makePost(
+            5253,
+            'Забрана за користење на водата за пиење во Рич, Попчево, Белотино и Вељуса',
+            `<p>Општина Струмица ги известува жителите на населените места Рич, Попчево,  Белотино и Вељуса дека се забранува употребата на водата за пиење од водоснабдителните објекти.</p>
+<p>Ова решение е донесено од страна на Агенцијата за храна и ветеринарство врз основа на вонредниот инспекциски надзор, а при кој е констатирано отсуство на резидуалален хлор и контаминација со бактерии &#8211; индикатори на фекално загадување.</p>
+<p>Забраната се однесува на водата за пиење како и нејзината употреба како вода за пиење, суровина и вода којашто доаѓа во контакт со храна во објекти во кои се врши подготовка, послужување и промет на храна и во сите јавни установи</p>
+<p>Се апелира до месното население да не ја користи водата за пиење се до ново известување за исправност на истата.</p>`,
+            '2026-09-17T19:04:16',
+        );
+
+        const supplyOutagePost = makePost(
+            5199,
+            'Известување за прекин во водоснабдувањето во населеното место Раборци',
+            `<p>ИЗВЕСТУВАЊЕ<br />
+за водоснабдувањето во населеното место Раборци</p>
+<p>Општина Струмица и ЈПКД „Комуналец“ &#8211; Струмица ги информираат жителите на населеното место Раборци дека поради пресушување на изворот, во моментот има прекин во водоснабдувањето.</p>
+<p>Со цел обезбедување на вода за жителите во наредните денови, ќе биде организирано доставување на техничка вода до населеното место.</p>
+<p>За сите дополнителни информации во врска со водоснабдувањето, жителите ќе бидат навремено информирани.</p>`,
+            '2026-09-11T19:23:37',
+        );
+
+        const vejusaAllClearPost = makePost(
+            5052,
+            'Важно известување: Водата од чесмата пред училиштето во Вељуса е безбедна за пиење',
+            `<p>ИЗВЕСТУВАЊЕ за жителите на Вељуса</p>
+<p>Се известуваат жителите на населеното место Вељуса дека, според последно извршената анализа на земените мостри од водата за пиење од чесмата пред училиштето, извршена од страна на Центарот за јавно здравје &#8211; Струмица, е утврдено дека водата е здравствено исправна и безбедна за пиење.</p>
+<p>Врз основа на добиените резултати, се укинува претходно издадената забрана за користење на водата за пиење.<br />
+Жителите на населеното место Вељуса можат непречено да ја користат водата за пиење и за останатите потреби.</p>`,
+            '2026-09-03T10:49:13',
+        );
+
+        const ogledaloBanPost = makePost(
+            5539,
+            'Важно известување за Попчево: Водата од чесмата „Огледало“ не е за пиење, водоводната мрежа е безбедна',
+            `<p>Општина Струмица ги известува жителите на населеното место Попчево дека водата од чесмата „Огледало“ којашто се наоѓа во центарот, не е исправна за пиење.</p>
+<p>Во анализите од Центарот за јавно здравје &#8211; Струмица е наведено дека во земениот примерок од водата на чесмата којашто е изворска, а не од водоводната мрежа, врз основа на микробиолошкиот и физичко-хемискиот лабораториски наод, а согласно Правилникот за безбедноста на водата, НЕ Е ЗДРАВСТВЕНО ИСПРАВЕН, поради контаминација со бактерии-индикатори на фекално загадување. </p>
+<p>Извршено е и испитување на примерок од вода од чесма во куќа приклучена на водоводната мрежа и истиот ОДГОВОРА на законските истручно прописи во однос на испитаните параметри. Во водата НЕМА ПРИСУСТВО на микроорганизми, физички и хемиски супстанции штетни по здравјето на човекот. Во испитаниот примерок има отсуство на резидуалален хлор. </p>
+<p>Ова значи дека водата од водоводната мрежа е исправна за пиење, а од чесмата во центарот на селото не е, и се апелира до месното население да не ја користи водата од чесмата се до ново известување за исправност на истата.</p>`,
+            '2026-10-06T12:10:07',
+        );
+
+        const mayorNoisePost = makePost(
+            5765,
+            'Градоначалникот Петар Јанков со порака за одговорност и доверба: Да работиме за подобра иднина на Македонија',
+            `<p>„Ниту една држава не може да биде посилна од одговорноста на луѓето што ја водата и од довербата на граѓаните што живеат во неа“, порача градоначалникот Петар Јанков.</p>
+<p>Да сакаме Македонија и да работиме за нејзината подобра иднина!</p>
+<div style="width: 640px;" class="wp-video"><video class="wp-video-shortcode" width="640" height="360" controls="controls"><source type="video/mp4" src="https://strumica.gov.mk/wp-content/uploads/2026/10/video.mp4"/><a href="https://strumica.gov.mk/wp-content/uploads/2026/10/video.mp4">https://strumica.gov.mk/wp-content/uploads/2026/10/video.mp4</a></video></div>`,
+            '2026-10-23T17:58:01',
+        );
+
+        const projectNoisePost = makePost(
+            5309,
+            'Означен почетокот на проектот FIREDEFEND за превенција и рано откривање на пожари на депониите',
+            `<p>🔥Денеска беше означен почетокот на активностите во рамките на проектот FIREDEFEND &#8211; Детекција на пожари и подобрена мрежа за итни случаи.</p>
+<p>Градоначалникот на Општина Струмица, Петар Јанков, истакна дека пожарите на депониите не се само проблем со отпадот, туку претставуваат ризик за воздухот, почвата и водата, здравјето на граѓаните.</p>
+<p>Проектот ќе го спроведува Регионалното здружение на агенции за управување со цврст отпад од Грција и Центарот за развој на Југоисточен плански регион од Македонија.</p>`,
+            '2026-09-21T19:51:12',
+        );
+
+        const ozonatorPost = makePost(
+            4908,
+            'По 25 години, Општина Струмица набавува нов озонатор за филтер станицата за почиста вода за пиење',
+            `<p>По повеќе од 25 години, за прв пат, општина Струмица ќе набави нов озонатор за филтер станицата. Со оваа иницијатива на градоначалникот Петар Јанков и реализација на ЈПКД „Комуналец“ граѓаните на Струмица ќе добијат почиста и поквалитетна вода за пиење. Вредноста на озонаторот е 30 милиони денари средства обезбедени со измена и дополнување на  општинскиот буџет за 2026 година, а Одлуката за тоа беше донесена на денешната 14-та седница на Советот на општина Струмица.</p>
+<p>-На денешната седница имавме ребаланс на буџетот... истите се прераспределени во Програмата за комунални услуги и тие средства ќе бидат наменети за ЈПКД „Комуналец“.</p>`,
+            '2026-08-20T14:11:40',
+        );
+
+        it('keeps an open-ended village ban ongoing as a water report', async () => {
+            await withFrozenClock(
+                new Date('2026-09-20T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([villageBanPost]);
+                    assert.equal(parsed.length, 1);
+
+                    const report = at(parsed, 0);
+                    assert.equal(report.source, 'opstina-strumica');
+                    assert.equal(report.category, 'water');
+                    assert.equal(report.municipalityCode, 'MK0041000');
+                    assert.equal(report.status, 'ongoing');
+                    assert.equal(report.endsAt, null);
+                    assert.equal(
+                        report.startsAt?.toISOString(),
+                        '2026-09-17T19:04:16.000Z',
+                    );
+                    assert.equal(report.externalId.length, 32);
+                    assert.equal(
+                        report.title,
+                        'Забрана за вода за пиење: Рич, Попчево, Белотино и Вељуса',
+                    );
+                    assert.equal(
+                        report.locationLabel,
+                        'Рич, Попчево, Белотино и Вељуса, Струмица',
+                    );
+                },
+            );
+        });
+
+        it('keeps a supply outage ongoing with the settlement label', async () => {
+            await withFrozenClock(
+                new Date('2026-09-12T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([supplyOutagePost]);
+                    assert.equal(parsed.length, 1);
+
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.equal(report.endsAt, null);
+                    assert.equal(
+                        report.title,
+                        'Прекин во водоснабдувањето: Раборци',
+                    );
+                    assert.equal(report.locationLabel, 'Раборци, Струмица');
+                },
+            );
+        });
+
+        it('extracts lowercase and capitalised named fountains with their settlement', async () => {
+            await withFrozenClock(
+                new Date('2026-10-07T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        ogledaloBanPost,
+                        makePost(
+                            90044,
+                            'Известување за водата во Попчево',
+                            'Општина Струмица известува за жителите на населеното место Попчево: Чесмата „Огледало“ во центарот на селото, водата не е исправна за пиење.',
+                            '2026-10-06T14:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    for (const report of parsed) {
+                        assert.equal(report.status, 'ongoing');
+                        assert.equal(
+                            report.title,
+                            'Забрана за вода за пиење: чесма „Огледало“, Попчево',
+                        );
+                        assert.equal(
+                            report.locationLabel,
+                            'чесма „Огледало“, Попчево, Струмица',
+                        );
+                    }
+                },
+            );
+        });
+
+        it('handles the upstream чешма spelling and negated health verdicts', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90030,
+                            'Важно известување: Водата за пиење во Вељуса не е здравствено исправна',
+                            'Се известуваат жителите на населеното место Вељуса дека водата од чешмата пред училиштето во Вељуса не е здравствено исправна за пиење. Забраната важи се до нови анализи.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.equal(
+                        report.title,
+                        'Забрана за вода за пиење: Вељуса',
+                    );
+                    assert.equal(report.locationLabel, 'Вељуса, Струмица');
+                },
+            );
+        });
+
+        it('treats a ban as dominant over an incidental safe-network clause', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90040,
+                            'Известување за водата во Попчево',
+                            'Општина Струмица известува дека водоводната мрежа е безбедна за пиење, а водата од чесмата „Огледало“ не е исправна за пиење. Се забранува користењето на водата од чесмата.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.match(report.title, /^Забрана за вода за пиење: /u);
+                },
+            );
+        });
+
+        it('keeps a bare all-clear that only says the water is safe to drink', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90042,
+                            'Водата е безбедна и исправна за пиење',
+                            'Општина Струмица известува дека водата е безбедна и исправна за пиење.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 1);
+                    assert.equal(at(parsed, 0).status, 'omitted');
+                },
+            );
+        });
+
+        it('keeps a project-framed supply outage instead of treating it as noise', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90043,
+                            'Известување за водоснабдување',
+                            'Во рамките на проектот за реконструкција на водоводот, поради дефект на водоводот има прекин во водоснабдувањето во населено место Раборци.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 1);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.equal(
+                        report.title,
+                        'Прекин во водоснабдувањето: Раборци',
+                    );
+                },
+            );
+        });
+
+        it('stores all-clear lab verdicts as omitted and never ongoing', async () => {
+            await withFrozenClock(
+                new Date('2026-10-23T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        strumicaAllClearPost,
+                        vejusaAllClearPost,
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    for (const report of parsed) {
+                        assert.equal(report.status, 'omitted');
+                        assert.equal(report.endsAt, null);
+                        assert.notEqual(report.status, 'ongoing');
+                    }
+                },
+            );
+        });
+
+        it('drops mayor PR and FIREDEFEND project noise', async () => {
+            await withFrozenClock(
+                new Date('2026-10-24T12:00:00.000Z'),
+                async () => {
+                    assert.deepEqual(
+                        await strategy.parse([mayorNoisePost]),
+                        [],
+                    );
+                    assert.deepEqual(
+                        await strategy.parse([projectNoisePost]),
+                        [],
+                    );
+                    const parsed = await strategy.parse([
+                        mayorNoisePost,
+                        projectNoisePost,
+                    ]);
+                    assert.deepEqual(parsed, []);
+                },
+            );
+        });
+
+        it('closes a stadium ban when a newer stadium all-clear is in the batch', async () => {
+            await withFrozenClock(
+                new Date('2026-10-23T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        strumicaPost,
+                        strumicaAllClearPost,
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const ban = at(parsed, 0);
+                    assert.equal(ban.status, 'ended');
+                    assert.equal(
+                        present(ban.endsAt).getTime(),
+                        new Date('2026-10-22T08:45:51.000Z').getTime(),
+                    );
+                    assert.equal(ban.locationLabel, 'Стадионот, Струмица');
+
+                    const allClear = at(parsed, 1);
+                    assert.equal(allClear.status, 'omitted');
+                },
+            );
+        });
+
+        it('does not let an older all-clear close a newer ban', async () => {
+            await withFrozenClock(
+                new Date('2026-09-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        villageBanPost,
+                        vejusaAllClearPost,
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const ban = at(parsed, 0);
+                    assert.equal(ban.status, 'ongoing');
+                    assert.equal(ban.endsAt, null);
+                    assert.equal(at(parsed, 1).status, 'omitted');
+                },
+            );
+        });
+
+        it('does not close a ban for one village with an all-clear for another', async () => {
+            await withFrozenClock(
+                new Date('2026-11-13T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90001,
+                            'Забрана за користење на водата за пиење во Рич',
+                            'Општина Струмица соопштува дека се забранува употребата на вода за пиење.',
+                            '2026-11-10T10:00:00',
+                        ),
+                        makePost(
+                            90002,
+                            'Водата од чесмата во Попчево е безбедна за пиење',
+                            'Водата од чесмата во Попчево е здравствено исправна и безбедна за пиење.',
+                            '2026-11-12T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const ban = at(parsed, 0);
+                    assert.equal(ban.status, 'ongoing');
+                    assert.equal(ban.endsAt, null);
+                    assert.equal(at(parsed, 1).status, 'omitted');
+                },
+            );
+        });
+
+        it('closes a village warning with a newer municipality-wide all-clear', async () => {
+            await withFrozenClock(
+                new Date('2026-11-13T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90003,
+                            'Забрана за користење на водата во Рич',
+                            'Општина Струмица соопштува дека се забранува употребата на вода за пиење.',
+                            '2026-11-10T10:00:00',
+                        ),
+                        makePost(
+                            90004,
+                            'Водата во општината е здравствено исправна',
+                            'Вода за пиење е здравствено исправна и безбедна.',
+                            '2026-11-12T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const ban = at(parsed, 0);
+                    assert.equal(ban.status, 'ended');
+                    assert.equal(
+                        present(ban.endsAt).getTime(),
+                        new Date('2026-11-12T10:00:00.000Z').getTime(),
+                    );
+                },
+            );
+        });
+
+        it('treats a retired past-tense ban reference as an all-clear and closes the older ban', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90050,
+                            'Новите анализи потврдија: Водата од локалните чешми во Рич и Белотино е безбедна за пиење',
+                            'Се известуваат жителите дека водата е здравствено исправна и безбедна за пиење. Забраната важеше само за локалните чешми во двете населените места.',
+                            '2026-11-17T10:00:00',
+                        ),
+                        makePost(
+                            90051,
+                            'Забрана за користење на водата за пиење во Рич и Белотино',
+                            'Општина Струмица соопштува дека се забранува употребата на вода за пиење во Рич и Белотино.',
+                            '2026-11-10T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const allClear = at(parsed, 0);
+                    assert.equal(allClear.status, 'omitted');
+                    assert.equal(
+                        allClear.title,
+                        'Водата е безбедна за пиење: Рич и Белотино',
+                    );
+                    assert.equal(
+                        allClear.locationLabel,
+                        'Рич и Белотино, Струмица',
+                    );
+
+                    const ban = at(parsed, 1);
+                    assert.equal(ban.status, 'ended');
+                    assert.equal(
+                        present(ban.endsAt).getTime(),
+                        new Date('2026-11-17T10:00:00.000Z').getTime(),
+                    );
+                },
+            );
+        });
+
+        it('keeps a present-tense ban active instead of treating it as a lift', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90052,
+                            'Известување за водата во Рич',
+                            'Забраната важи само за локалните чешми во двете населени места, водата не е исправна за пиење.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.match(report.title, /^Забрана за вода за пиење: /u);
+                },
+            );
+        });
+
+        it('closes an older ban when a newer all-clear is a superset of its places', async () => {
+            await withFrozenClock(
+                new Date('2026-11-13T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90060,
+                            'Забрана за користење на водата за пиење во Рич',
+                            'Општина Струмица соопштува дека се забранува употребата на вода за пиење.',
+                            '2026-11-10T10:00:00',
+                        ),
+                        makePost(
+                            90061,
+                            'Водата во Рич и Белотино е безбедна за пиење',
+                            'Водата од чешмата во Рич и Белотино е здравствено исправна и безбедна за пиење.',
+                            '2026-11-12T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const ban = at(parsed, 0);
+                    assert.equal(ban.status, 'ended');
+                    assert.equal(
+                        present(ban.endsAt).getTime(),
+                        new Date('2026-11-12T10:00:00.000Z').getTime(),
+                    );
+                    assert.equal(at(parsed, 1).status, 'omitted');
+                },
+            );
+        });
+
+        it('does not close a wider ban with an all-clear that is only a subset', async () => {
+            await withFrozenClock(
+                new Date('2026-11-13T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90062,
+                            'Забрана за користење на водата за пиење во Рич и Попчево',
+                            'Општина Струмица соопштува дека се забранува употребата на вода за пиење.',
+                            '2026-11-10T10:00:00',
+                        ),
+                        makePost(
+                            90063,
+                            'Водата во Рич е безбедна за пиење',
+                            'Водата од чешмата во Рич е здравствено исправна и безбедна за пиење.',
+                            '2026-11-12T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const ban = at(parsed, 0);
+                    assert.equal(ban.status, 'ongoing');
+                    assert.equal(ban.endsAt, null);
+                    assert.equal(at(parsed, 1).status, 'omitted');
+                },
+            );
+        });
+
+        it('falls through во Општина and во Центарот to the municipality label', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90064,
+                            'Известување за водата',
+                            'Општина Струмица известува дека водата испитана во Центарот за јавно здравје и во Општина Струмица не е исправна за пиење.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.locationLabel, 'Струмица');
+                    assert.equal(
+                        report.title,
+                        'Забрана за вода за пиење: Струмица',
+                    );
+                },
+            );
+        });
+
+        it('treats a fall-through all-clear as municipality-wide', async () => {
+            await withFrozenClock(
+                new Date('2026-11-13T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90065,
+                            'Забрана за користење на водата за пиење во Рич',
+                            'Општина Струмица соопштува дека се забранува употребата на вода за пиење.',
+                            '2026-11-10T10:00:00',
+                        ),
+                        makePost(
+                            90066,
+                            'Водата е здравствено исправна',
+                            'Водата испитана во Центарот за јавно здравје е здравствено исправна и безбедна за пиење.',
+                            '2026-11-12T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const ban = at(parsed, 0);
+                    assert.equal(ban.status, 'ended');
+                    assert.equal(
+                        present(ban.endsAt).getTime(),
+                        new Date('2026-11-12T10:00:00.000Z').getTime(),
+                    );
+                },
+            );
+        });
+
+        it('keeps a water ban whose body only mentions the mayor', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90067,
+                            'Забрана за користење на водата за пиење во Рич',
+                            'Градоначалникот изјави дека водата не е исправна за пиење.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 1);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.equal(report.title, 'Забрана за вода за пиење: Рич');
+                },
+            );
+        });
+
+        it('builds a scheduled window for a future single-day outage', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await strategy.parse([
+                    makePost(
+                        90068,
+                        'Најава за прекин во водоснабдувањето',
+                        'Прекин во водоснабдувањето во Рич на ден 20.11.2026 од 08:00 до 14:00 часот.',
+                        '2026-11-17T10:00:00',
+                    ),
+                ]);
+                const report = at(parsed, 0);
+                assert.equal(report.status, 'scheduled');
+                assert.equal(
+                    report.startsAt?.toISOString(),
+                    '2026-11-20T07:00:00.000Z',
+                );
+                assert.equal(
+                    report.endsAt?.toISOString(),
+                    '2026-11-20T13:00:00.000Z',
+                );
+            });
+        });
+
+        it('derives an ended window for a past single-day outage', async () => {
+            await withFrozenClock(
+                new Date('2026-11-21T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90069,
+                            'Известување за прекин во водоснабдувањето',
+                            'Прекин во водоснабдувањето во Рич на ден 20.11.2026 од 08:00 до 14:00 часот.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ended');
+                    assert.equal(
+                        report.endsAt?.toISOString(),
+                        '2026-11-20T13:00:00.000Z',
+                    );
+                },
+            );
+        });
+
+        it('keeps an outage window ongoing while it is in progress', async () => {
+            await withFrozenClock(
+                new Date('2026-11-20T10:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90070,
+                            'Известување за прекин во водоснабдувањето',
+                            'Прекин во водоснабдувањето во Рич на ден 20.11.2026 од 08:00 до 14:00 часот.',
+                            '2026-11-14T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.equal(
+                        report.startsAt?.toISOString(),
+                        '2026-11-20T07:00:00.000Z',
+                    );
+                    assert.equal(
+                        report.endsAt?.toISOString(),
+                        '2026-11-20T13:00:00.000Z',
+                    );
+                },
+            );
+        });
+
+        it('forces a dated outage ended when closed wording is present', async () => {
+            await withFrozenClock(
+                new Date('2026-11-20T10:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90071,
+                            'Известување за прекин во водоснабдувањето',
+                            'Прекин во водоснабдувањето во Рич на ден 20.11.2026 од 08:00 до 14:00 часот е завршен.',
+                            '2026-11-14T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ended');
+                    assert.equal(
+                        report.endsAt?.toISOString(),
+                        '2026-11-20T13:00:00.000Z',
+                    );
+                },
+            );
+        });
+
+        it('does not close a village ban with a newer fountain all-clear', async () => {
+            await withFrozenClock(
+                new Date('2026-11-13T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90090,
+                            'Забрана за користење на водата за пиење во Попчево',
+                            'Општина Струмица соопштува дека се забранува употребата на вода за пиење.',
+                            '2026-11-10T10:00:00',
+                        ),
+                        makePost(
+                            90091,
+                            'Водата од чесмата „Огледало“ во Попчево е безбедна за пиење',
+                            'Водата од чесмата „Огледало“ во Попчево е здравствено исправна и безбедна за пиење.',
+                            '2026-11-12T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const ban = at(parsed, 0);
+                    assert.equal(ban.status, 'ongoing');
+                    assert.equal(ban.endsAt, null);
+                    assert.equal(at(parsed, 1).status, 'omitted');
+                },
+            );
+        });
+
+        it('does not close a fountain ban with a newer village all-clear', async () => {
+            await withFrozenClock(
+                new Date('2026-10-08T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        ogledaloBanPost,
+                        makePost(
+                            90092,
+                            'Водата во Попчево е безбедна за пиење',
+                            'Водата во Попчево е здравствено исправна и безбедна за пиење.',
+                            '2026-10-07T10:00:00',
+                        ),
+                    ]);
+                    assert.equal(parsed.length, 2);
+
+                    const ban = at(parsed, 0);
+                    assert.equal(ban.status, 'ongoing');
+                    assert.equal(ban.endsAt, null);
+                    assert.equal(at(parsed, 1).status, 'omitted');
+                },
+            );
+        });
+
+        it('keeps a multi-day outage window ongoing mid-range', async () => {
+            await withFrozenClock(
+                new Date('2026-10-22T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90093,
+                            'Известување за прекин во водоснабдувањето',
+                            'Прекин во водоснабдувањето во Рич во периодот од 20.10.2026 до 25.10.2026.',
+                            '2026-10-15T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.equal(
+                        report.startsAt?.toISOString(),
+                        '2026-10-19T22:00:00.000Z',
+                    );
+                    assert.equal(
+                        report.endsAt?.toISOString(),
+                        '2026-10-25T22:59:59.999Z',
+                    );
+                },
+            );
+        });
+
+        it('ends a multi-day outage window after its end day', async () => {
+            await withFrozenClock(
+                new Date('2026-10-27T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90094,
+                            'Известување за прекин во водоснабдувањето',
+                            'Прекин во водоснабдувањето во Рич во периодот од 20.10.2026 до 25.10.2026.',
+                            '2026-10-15T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ended');
+                    assert.equal(
+                        report.endsAt?.toISOString(),
+                        '2026-10-25T22:59:59.999Z',
+                    );
+                },
+            );
+        });
+
+        it('does not treat a prefixed забран- compound as a ban', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90095,
+                            'Известување за водата во Рич',
+                            'Општина Струмица соопштува дека приклучокот е одзабранет, вода за пиење.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    assert.deepEqual(parsed, []);
+                },
+            );
+        });
+
+        it('keeps an open-ended ban ongoing when the body quotes an incidental past date', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90100,
+                            'Известување за водата во Рич',
+                            'Општина Струмица известува дека водата од чесмата не е исправна за пиење. Одлуката на Агенцијата за храна и ветеринарство од 15.09.2026 година е доставена до општината.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.equal(report.endsAt, null);
+                    assert.equal(
+                        report.startsAt?.toISOString(),
+                        '2026-11-17T10:00:00.000Z',
+                    );
+                },
+            );
+        });
+
+        it('keeps an open-ended ban ongoing when the body quotes an incidental future date', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90101,
+                            'Известување за водата во Рич',
+                            'Општина Струмица известува дека водата од чесмата не е исправна за пиење. Следната анализа е закажана за 20.12.2026 година.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'ongoing');
+                    assert.equal(report.endsAt, null);
+                    assert.equal(
+                        report.startsAt?.toISOString(),
+                        '2026-11-17T10:00:00.000Z',
+                    );
+                },
+            );
+        });
+
+        it('drops a water-signal PR post with no operative classification', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([ozonatorPost]);
+                    assert.deepEqual(parsed, []);
+                },
+            );
+        });
+
+        it('does not treat administrative nouns as locations', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90110,
+                            'Известување за прекин во водоснабдувањето',
+                            'Општина Струмица известува дека има прекин во водоснабдувањето, а средствата се прераспределени во Програмата за комунални услуги.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.locationLabel, 'Струмица');
+                    assert.equal(
+                        report.title,
+                        'Прекин во водоснабдувањето: Струмица',
+                    );
+                },
+            );
+        });
+
+        it('drops the unpunctuated ИЗВЕСТУВАЊЕ header from an outage description', async () => {
+            await withFrozenClock(
+                new Date('2026-09-12T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([supplyOutagePost]);
+                    const description = present(at(parsed, 0).description);
+                    assert.match(
+                        description,
+                        /^Општина Струмица и ЈПКД „Комуналец“/u,
+                    );
+                    assert.doesNotMatch(description, /^ИЗВЕСТУВАЊЕ/u);
+                },
+            );
+        });
+
+        it('drops the unpunctuated analysis header from an all-clear description', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90120,
+                            'Новите анализи потврдија: Водата за пиење во Рич и Белотино е безбедна',
+                            '<p>Новите анализи покажаа дека водата во Рич и Белотино е безбедна за пиење</p>\n<p>Од водата во населените места Рич и Белотино беа земени нови примероци и врз основа на микробиолошкиот и физичко – хемискиот лабораториски наод е утврдено дека водата е здравствено исправна и може да се користи за пиење.</p>',
+                            '2026-07-30T12:40:40',
+                        ),
+                    ]);
+                    const description = present(at(parsed, 0).description);
+                    assert.match(
+                        description,
+                        /^Од водата во населените места Рич и Белотино/u,
+                    );
+                    assert.doesNotMatch(
+                        description,
+                        /^Новите анализи покажаа/u,
+                    );
+                },
+            );
+        });
+
+        it('keeps a single unpunctuated block as a non-empty description', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90121,
+                            'Известување за водата во Рич',
+                            'Општина Струмица известува дека водата е безбедна за пиење',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const description = present(at(parsed, 0).description);
+                    assert.ok(description.length > 0);
+                },
+            );
+        });
+
+        it('keeps the punctuated prose lead for a ban description', async () => {
+            await withFrozenClock(
+                new Date('2026-09-22T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([strumicaPost]);
+                    const description = present(at(parsed, 0).description);
+                    assert.match(
+                        description,
+                        /^Општина Струмица ги информира граѓаните дека/u,
+                    );
+                },
+            );
+        });
+        it('is idempotent across repeated parses of the same batch', async () => {
+            await withFrozenClock(
+                new Date('2026-10-23T12:00:00.000Z'),
+                async () => {
+                    const batch = [
+                        strumicaPost,
+                        strumicaAllClearPost,
+                        villageBanPost,
+                    ];
+                    const first = await strategy.parse(batch);
+                    const second = await strategy.parse(batch);
+                    assert.deepEqual(first, second);
+                },
+            );
+        });
+
+        it('keeps open-ended bans ongoing at exactly 14d and ends them at 14d + 1ms', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const atTtl = await strategy.parse([
+                    makePost(
+                        90010,
+                        'Забрана за користење на водата за пиење во Рич',
+                        'Се забранува користењето на вода за пиење.',
+                        '2026-11-04T12:00:00',
+                    ),
+                ]);
+                assert.equal(at(atTtl, 0).status, 'ongoing');
+
+                const pastTtl = await strategy.parse([
+                    makePost(
+                        90011,
+                        'Забрана за користење на водата за пиење во Рич',
+                        'Се забранува користењето на вода за пиење.',
+                        '2026-11-04T11:59:59.999',
+                    ),
+                ]);
+                const report = at(pastTtl, 0);
+                assert.equal(report.status, 'ended');
+                assert.equal(report.endsAt, null);
+            });
+        });
+
+        it('keeps supply outages ongoing at exactly 3d and ends them at 3d + 1ms', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const atTtl = await strategy.parse([
+                    makePost(
+                        90012,
+                        'Известување за прекин во водоснабдувањето во Раборци',
+                        'Има прекин во водоснабдувањето.',
+                        '2026-11-15T12:00:00',
+                    ),
+                ]);
+                assert.equal(at(atTtl, 0).status, 'ongoing');
+
+                const pastTtl = await strategy.parse([
+                    makePost(
+                        90013,
+                        'Известување за прекин во водоснабдувањето во Раборци',
+                        'Има прекин во водоснабдувањето.',
+                        '2026-11-15T11:59:59.999',
+                    ),
+                ]);
+                const report = at(pastTtl, 0);
+                assert.equal(report.status, 'ended');
+                assert.equal(report.endsAt, null);
+            });
+        });
+
+        it('treats a longer ban-lift phrasing as an all-clear', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90014,
+                            'Забрана за користење на водата за пиење во Рич',
+                            'Забраната за вода за пиење е укината.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.status, 'omitted');
+                },
+            );
+        });
+
+        it('falls back to the bare municipality label without duplicating it', async () => {
+            await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        makePost(
+                            90020,
+                            'Известување за прекин во водоснабдувањето',
+                            'Општина Струмица известува дека во моментот има прекин во водоснабдувањето.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]);
+                    const report = at(parsed, 0);
+                    assert.equal(report.locationLabel, 'Струмица');
+                    assert.notEqual(report.locationLabel, 'Струмица, Струмица');
+                    assert.equal(
+                        report.title,
+                        'Прекин во водоснабдувањето: Струмица',
+                    );
+                },
+            );
+        });
+
+        it('decodes entities, caps prose, drops the рроор artifact and keeps the raw title', async () => {
+            await withFrozenClock(
+                new Date('2026-10-23T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([strumicaAllClearPost]);
+                    const report = at(parsed, 0);
+                    const description = present(report.description);
+
+                    assert.match(
+                        description,
+                        /^Општина Струмица ги информира граѓаните дека/u,
+                    );
+                    assert.match(description, /–/u);
+                    assert.doesNotMatch(description, /&#/u);
+                    assert.match(description, /\.$/u);
+                    assert.doesNotMatch(description, /рроор/u);
+                    assert.equal(report.municipalityCode, 'MK0041000');
+                    assert.deepEqual(report.rawPayload, {
+                        postId: 5742,
+                        date: '2026-10-22T10:45:51',
+                        dateGmt: '2026-10-22T08:45:51',
+                        link: 'https://strumica.gov.mk/водата-од-чесмата-на-стадионот-е-безбедна/',
+                        title: 'Водата од чесмата на Стадионот во Струмица е безбедна и исправна за пиење',
+                    });
+                },
+            );
         });
     });
 });

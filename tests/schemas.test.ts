@@ -13,6 +13,7 @@ import { nbrmRatesResponseSchema } from '../src/core/validation/nbrm-rates.js';
 import { opstinaDebrcaResponseSchema } from '../src/core/validation/opstina-debrca.js';
 import { opstinaIlindenResponseSchema } from '../src/core/validation/opstina-ilinden.js';
 import { opstinaOhridResponseSchema } from '../src/core/validation/opstina-ohrid.js';
+import { opstinaStrumicaResponseSchema } from '../src/core/validation/opstina-strumica.js';
 import { opstinaVelesResponseSchema } from '../src/core/validation/opstina-veles.js';
 import { sensorCommunityResponseSchema } from '../src/core/validation/sensor-community.js';
 import { vodovodKumanovoResponseSchema } from '../src/core/validation/vodovod-kumanovo.js';
@@ -34,6 +35,7 @@ import {
     prilepPost,
     sensor,
     station,
+    strumicaPost,
     velesPost,
     worldFiresHotspot,
 } from './util/fixtures.js';
@@ -719,5 +721,57 @@ describe('opstinaDebrcaResponseSchema', () => {
             false,
         );
         assert.equal(opstinaDebrcaResponseSchema.safeParse({}).success, false);
+    });
+});
+
+describe('opstinaStrumicaResponseSchema', () => {
+    it('parses WordPress posts with date_gmt', () => {
+        assert.equal(
+            at(opstinaStrumicaResponseSchema.parse([strumicaPost]), 0).id,
+            5307,
+        );
+    });
+
+    it('rejects string ids, missing date_gmt and missing content blocks', () => {
+        assert.equal(
+            opstinaStrumicaResponseSchema.safeParse([
+                { ...strumicaPost, id: '5307' },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaStrumicaResponseSchema.safeParse([
+                { ...strumicaPost, date: undefined },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaStrumicaResponseSchema.safeParse([
+                { ...strumicaPost, date_gmt: undefined },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaStrumicaResponseSchema.safeParse([
+                { ...strumicaPost, link: undefined },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaStrumicaResponseSchema.safeParse([
+                { ...strumicaPost, title: {} },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaStrumicaResponseSchema.safeParse([
+                { ...strumicaPost, content: { protected: false } },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaStrumicaResponseSchema.safeParse({}).success,
+            false,
+        );
     });
 });

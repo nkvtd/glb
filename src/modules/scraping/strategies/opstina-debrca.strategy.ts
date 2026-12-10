@@ -8,7 +8,9 @@ import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
 import { hashExternalId } from './util/hash.js';
 import {
     decodeHtmlText,
+    formatMacedonianList,
     formatSummarySentences,
+    scanCapitalizedList,
     splitSentences,
 } from './util/text.js';
 import {
@@ -98,7 +100,7 @@ export class OpstinaDebrcaStrategy
             const combined = `${title} ${body}`;
             if (NOISE_RE.test(combined) || !WATER_RE.test(combined)) continue;
 
-            const villageLabel = this.formatVillageList(
+            const villageLabel = formatMacedonianList(
                 this.extractLocation(title, body),
             );
             const locationLabel = villageLabel
@@ -242,34 +244,9 @@ export class OpstinaDebrcaStrategy
         const anchor = text.match(LOCATION_ANCHOR_RE);
         if (!anchor || anchor.index === undefined) return null;
 
-        const words = text.slice(anchor.index + anchor[0].length).split(/\s+/);
-        const items: string[] = [];
-        let current: string[] = [];
-
-        for (let i = 0; i < words.length; i++) {
-            const word = words[i] ?? '';
-            const trimmed = word.replace(/[.,;:]+$/u, '');
-            if (trimmed === '') break;
-
-            if (trimmed === 'и' || trimmed === 'И') {
-                const next = (words[i + 1] ?? '').replace(/[.,;:]+$/u, '');
-                if (/^\p{Lu}\p{L}+/u.test(next)) {
-                    current.push('и');
-                    continue;
-                }
-                break;
-            }
-
-            if (!/^\p{Lu}\p{L}+/u.test(trimmed)) break;
-
-            current.push(trimmed);
-            if (trimmed !== word) {
-                items.push(current.join(' '));
-                current = [];
-            }
-        }
-
-        if (current.length > 0) items.push(current.join(' '));
+        const items = scanCapitalizedList(
+            text.slice(anchor.index + anchor[0].length),
+        );
         return items.length > 0 ? items : null;
     }
 
@@ -279,17 +256,6 @@ export class OpstinaDebrcaStrategy
             if (match[1]) items.push(match[1]);
         }
         return items.length > 0 ? items : null;
-    }
-
-    private formatVillageList(villages: string[]): string | null {
-        if (villages.length === 0) return null;
-
-        const last = villages.at(-1);
-        if (last === undefined) return null;
-
-        const head = villages.slice(0, -1).join(', ');
-        const joiner = /\sи\s/u.test(last) ? ', ' : ' и ';
-        return `${head ? `${head}${joiner}` : ''}${last}`;
     }
 
     private formatTitle(title: string, body: string, location: string): string {
