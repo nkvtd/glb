@@ -18,7 +18,7 @@ const HEAVY_RAIN_MM = 10;
 const HEAT_C = 35;
 const COLD_C = -15;
 const DEEP_SNOW_CM = 20;
-const MAX_VALID_SNOW_CM = 180;
+const MAX_VALID_SNOW_CM = 120;
 const MAX_SNOW_STEP_CM = 40;
 
 const WIND_CALM = 'тишина';
