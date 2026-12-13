@@ -904,7 +904,7 @@ describe('UhmrObservationsStrategy', () => {
             assert.equal(popovaSapka?.status, 'ongoing');
             assert.equal(popovaSapka?.title, 'Снежна покривка: Попова Шапка');
             assert.equal(popovaSapka?.rawPayload.alert, 'snow');
-            assert.equal(popovaSapka?.rawPayload.snowCm, 150);
+            assert.equal(popovaSapka?.rawPayload.snowCm, 110);
 
             const strumica = byLabel.get('Струмица');
             assert.equal(strumica?.status, 'ongoing');
@@ -934,7 +934,7 @@ describe('UhmrObservationsStrategy', () => {
             );
             assert.equal(
                 byLabel.get('Попова Шапка')?.description,
-                'Измерена е снежна покривка од 150 cm. Автоматската станица Попова Шапка измери температура од -7,6 °C. Времето е тивко, без ветер.',
+                'Измерена е снежна покривка од 110 cm. Автоматската станица Попова Шапка измери температура од -7,6 °C. Времето е тивко, без ветер.',
             );
             assert.equal(
                 byLabel.get('Струмица')?.description,
@@ -1242,18 +1242,18 @@ describe('UhmrObservationsStrategy', () => {
                     station: 'Градско',
                     time: '17:00',
                     temperature: ' -2.0      ',
-                    snow: ' 150',
+                    snow: ' 110',
                 }) +
                 uhmrRow({
                     station: 'Градско',
                     time: '18:00',
                     temperature: ' -2.0      ',
-                    snow: '150',
+                    snow: '110',
                 }) +
                 UHMR_TABLE_TAIL;
             const constant = await strategy.parse(constantPage);
             assert.equal(constant.length, 1);
-            assert.equal(constant[0]?.rawPayload.snowCm, 150);
+            assert.equal(constant[0]?.rawPayload.snowCm, 110);
             assert.equal(constant[0]?.rawPayload.alert, 'snow');
             assert.equal(constant[0]?.status, 'ongoing');
 
@@ -1287,6 +1287,29 @@ describe('UhmrObservationsStrategy', () => {
                 ),
             );
             assert.equal(tooDeep[0]?.rawPayload.snowCm, null);
+
+            const atCap = await strategy.parse(
+                boundaryPage(
+                    ' -2.0      ',
+                    '  0.0 ',
+                    '  0.0 ',
+                    ' 120',
+                    'Битола',
+                ),
+            );
+            assert.equal(atCap[0]?.rawPayload.snowCm, 120);
+            assert.equal(atCap[0]?.rawPayload.alert, 'snow');
+
+            const overCap = await strategy.parse(
+                boundaryPage(
+                    ' -2.0      ',
+                    '  0.0 ',
+                    '  0.0 ',
+                    ' 121',
+                    'Битола',
+                ),
+            );
+            assert.equal(overCap[0]?.rawPayload.snowCm, null);
 
             const snowPage =
                 UHMR_TABLE_HEAD +
