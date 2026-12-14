@@ -14,6 +14,7 @@ import { MoeppStrategy } from './modules/scraping/strategies/moepp.strategy.js';
 import { NbrmRatesStrategy } from './modules/scraping/strategies/nbrm-rates.strategy.js';
 import { OpstinaDebrcaStrategy } from './modules/scraping/strategies/opstina-debrca.strategy.js';
 import { OpstinaIlindenStrategy } from './modules/scraping/strategies/opstina-ilinden.strategy.js';
+import { OpstinaKrivogastaniStrategy } from './modules/scraping/strategies/opstina-krivogastani.strategy.js';
 import { OpstinaOhridStrategy } from './modules/scraping/strategies/opstina-ohrid.strategy.js';
 import { OpstinaStrumicaStrategy } from './modules/scraping/strategies/opstina-strumica.strategy.js';
 import { OpstinaVelesStrategy } from './modules/scraping/strategies/opstina-veles.strategy.js';
@@ -106,6 +107,10 @@ async function main() {
         ),
         new OpstinaIlindenStrategy(
             'https://ilinden.gov.mk/wp-json/wp/v2/posts?categories=12&per_page=100&_fields=id,date,date_gmt,link,title,content',
+            '*/30 * * * *',
+        ),
+        new OpstinaKrivogastaniStrategy(
+            'https://krivogastani.gov.mk/wp-json/wp/v2/posts?categories=12&per_page=50&_fields=id,date,date_gmt,link,title,content',
             '*/30 * * * *',
         ),
         new OpstinaOhridStrategy(

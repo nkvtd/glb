@@ -29,6 +29,7 @@ import {
 import {
     capitalizeFirst,
     decodeHtmlText,
+    dropLeadingHeader,
     ensurePeriod,
     formatDecimalComma,
     formatMacedonianList,
@@ -552,6 +553,31 @@ describe('scraping util: text', () => {
             formatMacedonianList(['Рич', 'Попчево', 'Белотино и Вељуса']),
             'Рич, Попчево, Белотино и Вељуса',
         );
+    });
+
+    it('drops an unpunctuated leading header from prose', () => {
+        const paragraph = dropLeadingHeader(
+            '<p>НАСЛОВ БЕЗ ТОЧКА</p><p>Општината известува дека водата е безбедна за пиење.</p>',
+        );
+        assert.doesNotMatch(paragraph, /НАСЛОВ/u);
+        assert.match(
+            paragraph,
+            /Општината известува дека водата е безбедна за пиење./u,
+        );
+
+        const lineBreak = dropLeadingHeader(
+            '<p>НАСЛОВ<br />БЕЗ ТОЧКА</p><p>Првата реченица е тука.</p>',
+        );
+        assert.doesNotMatch(lineBreak, /НАСЛОВ/u);
+        assert.doesNotMatch(lineBreak, /БЕЗ ТОЧКА/u);
+        assert.match(lineBreak, /Првата реченица е тука./u);
+
+        const punctuated =
+            '<p>Општината известува дека нема прекин.</p><p>Втора реченица.</p>';
+        assert.strictEqual(dropLeadingHeader(punctuated), punctuated);
+
+        const single = '<p>Еден блок без точка</p>';
+        assert.strictEqual(dropLeadingHeader(single), single);
     });
 });
 

@@ -5,6 +5,7 @@ import { EvnStrategy } from '../src/modules/scraping/strategies/evn.strategy.js'
 import { MeteoalarmStrategy } from '../src/modules/scraping/strategies/meteoalarm.strategy.js';
 import { OpstinaDebrcaStrategy } from '../src/modules/scraping/strategies/opstina-debrca.strategy.js';
 import { OpstinaIlindenStrategy } from '../src/modules/scraping/strategies/opstina-ilinden.strategy.js';
+import { OpstinaKrivogastaniStrategy } from '../src/modules/scraping/strategies/opstina-krivogastani.strategy.js';
 import { OpstinaOhridStrategy } from '../src/modules/scraping/strategies/opstina-ohrid.strategy.js';
 import { OpstinaStrumicaStrategy } from '../src/modules/scraping/strategies/opstina-strumica.strategy.js';
 import { OpstinaVelesStrategy } from '../src/modules/scraping/strategies/opstina-veles.strategy.js';
@@ -22,6 +23,8 @@ import {
     alert,
     debrcaPost,
     ilindenPost,
+    krivogastaniPost,
+    krivogastaniPowerPost,
     kumanovoPost,
     ohridPost,
     prilepPost,
@@ -4535,6 +4538,648 @@ describe('OpstinaStrumicaStrategy', () => {
                         link: 'https://strumica.gov.mk/водата-од-чесмата-на-стадионот-е-безбедна/',
                         title: 'Водата од чесмата на Стадионот во Струмица е безбедна и исправна за пиење',
                     });
+                },
+            );
+        });
+    });
+});
+
+describe('OpstinaKrivogastaniStrategy', () => {
+    const strategy = new OpstinaKrivogastaniStrategy(
+        'https://krivogastani.test/wp-json/wp/v2/posts?categories=12&per_page=50',
+        '*/30 * * * *',
+    );
+
+    describe('fetch()', () => {
+        it('fetches and validates the upstream payload', async () => {
+            await withFetch(
+                async () => jsonResponse([krivogastaniPost]),
+                async () => {
+                    const result = await strategy.fetch();
+                    assert.ok(Array.isArray(result));
+                },
+            );
+        });
+
+        it('sends a browser JSON request', async () => {
+            await withFetch(
+                async (input, init) => {
+                    assert.equal(String(input), strategy.url);
+                    const headers = new Headers(init?.headers);
+                    assert.equal(headers.get('accept'), 'application/json');
+                    assert.match(String(headers.get('user-agent')), /Mozilla/u);
+                    return jsonResponse([krivogastaniPost]);
+                },
+                async () => {
+                    await strategy.fetch();
+                },
+            );
+        });
+
+        it('rejects non-OK responses', async () => {
+            await withFetch(
+                async () => textResponse('provider error', 406),
+                async () => {
+                    await assert.rejects(
+                        strategy.fetch(),
+                        /Fetch failed with status code 406: provider error/,
+                    );
+                },
+            );
+        });
+
+        it('rejects server errors', async () => {
+            await withFetch(
+                async () => textResponse('server error', 500),
+                async () => {
+                    await assert.rejects(
+                        strategy.fetch(),
+                        /Fetch failed with status code 500: server error/,
+                    );
+                },
+            );
+        });
+    });
+
+    describe('parse()', () => {
+        const makePost = (
+            id: number,
+            title: string,
+            body: string,
+            dateGmt: string,
+        ) => ({
+            id,
+            date: dateGmt,
+            date_gmt: dateGmt,
+            link: `https://krivogastani.gov.mk/post-${id}/`,
+            title: { rendered: title },
+            content: { rendered: body },
+        });
+
+        const powerPost3311 = makePost(
+            3311,
+            'ИЗВЕСТУВАЊЕ за прекин на електроенергетската мрежа 22.10.2026 – Дел од с. БЕЛА ЦРКВА',
+            `<h4>Општина Кривогаштани ги известува жителите дека во четврток, 22.10.2026 година, поради планирани активности на електроенергетската мрежа, ќе има прекин на електричната енергија во периодот од 09:00 до 15:00 часот во дел од с. Бела Црква.</h4>
+<p><strong>Ве замолуваме за разбирање и трпение. Интервенцијата на електричната мрежа се врши со цел нејзино подобрување и обезбедување поквалитетно и постабилно снабдување со електрична енергија.</strong></p>
+<p><a href="https://elektrodistribucija.mk/Grid/OutagesMap.aspx">https://elektrodistribucija.mk/Grid/OutagesMap.aspx</a></p>
+<p><img decoding="async" src="https://krivogastani.gov.mk/wp-content/uploads/2026/09/y7l5d-strujadepositphotos-640821630-xl.webp" /></p>`,
+            '2026-10-20T13:15:43',
+        );
+
+        const powerPost3001 = makePost(
+            3001,
+            'Известување за прекин на електрична енергија 28.09.2026 во периодот од 07:00 до 13:00 часот',
+            `<div class="xdj266r x14z9mp xat24cr x1lziwak x1vvkbs x126k92a">
+<h4 dir="auto">Општина Кривогаштани ги известува жителите дека во понеделник, 28.09.2026 година, поради планирани активности на електроенергетската мрежа, ќе има прекин на електричната енергија во периодот од 07:00 до 13:00 часот.</h4>
+</div>
+<p>&nbsp;</p>
+<p>&nbsp;</p>
+<div class="xdj266r x14z9mp xat24cr x1lziwak x1vvkbs x126k92a">
+<div dir="auto"></div>
+</div>
+<div class="x14z9mp xat24cr x1lziwak x1vvkbs xtlvy1s x126k92a">
+<div dir="auto"><strong>Ќе има прекин во следните населени места во Општина Кривогаштани: Кривогаштани, Обршани, Крушеани, , Боротино, Бела Црква, Врбјани.</strong></div>
+</div>
+<div dir="auto"></div>
+<div dir="auto"></div>
+<div class="x14z9mp xat24cr x1lziwak x1vvkbs xtlvy1s x126k92a">
+<div dir="auto">Ве замолуваме за разбирање и трпение. Интервенцијата на електричната мрежа се врши со цел нејзино подобрување и обезбедување поквалитетно и постабилно снабдување со електрична енергија.</div>
+</div>
+</div>`,
+            '2026-09-24T09:13:04',
+        );
+
+        const drainagePost = makePost(
+            3319,
+            'Апел до граѓаните – навремено да ги исчистат каналите и одводните површини пред своите домови',
+            `<h4>Со наближувањето на претстојната есенска и зимска сезона, период во кој се зачестени врнежите од дожд и можност за зголемен водостој, апелираме до сите граѓани навремено да ги исчистат каналите и одводните површини пред своите домови.</h4>
+<p><strong>Со отстранување на наносите од земја, лисја, отпад и други материјали ќе се овозможи непречено истекување на атмосферските води и ќе се намали ризикот од задржување на водата, поплавување на дворовите и оштетување на имотите.</strong><br />
+<p><img fetchpriority="high" decoding="async" class="alignnone size-full wp-image-3320" src="https://krivogastani.gov.mk/wp-content/uploads/2026/10/viber_image_2026-10-22_10-02-53-870.jpg" alt="" width="1200" height="1600" /></p>`,
+            '2026-10-22T08:04:43',
+        );
+
+        const pestPost = makePost(
+            3041,
+            'Извршена ларвицидна дезинсекција и редовна дератизација',
+            `<h3>Во текот на вчерашниот ден беше извршена дополнителна ларвицидна дезинсекција и редовна дератизација.</h3>
+<p>&nbsp;</p>
+<p>&nbsp;</p>
+<p>&nbsp;</p>`,
+            '2026-09-29T08:56:06',
+        );
+
+        const publicCallPost = makePost(
+            3329,
+            '(РЕОБЈАВА) ЈАВЕН ПОВИК до евидентирани невработени лица со ниски квалификации',
+            `<p><strong><a href="https://krivogastani.gov.mk/wp-content/uploads/2026/10/javen-povik-do-evidentirani-nevraboteni-lica-so-niski-kvalifika-1.pdf"><img decoding="async" class="alignnone wp-image-3306" src="https://krivogastani.gov.mk/wp-content/uploads/2026/10/budzhet-na-opshtina-i-gragjanski-budzhet-na-opshtina-krivogashtani-4.png" alt="" width="254" height="176" />ЈАВЕН ПОВИК до евидентирани невработени лица со ниски квалифика</a></strong></p>`,
+            '2026-10-26T08:54:51',
+        );
+
+        it('maps the Kruseani potability ban onto an ongoing water report', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-08-28T12:00:00.000Z'),
+                () => strategy.parse([krivogastaniPost]),
+            );
+            assert.equal(parsed.length, 1);
+            const report = at(parsed, 0);
+            assert.equal(report.source, 'opstina-krivogastani');
+            assert.equal(report.category, 'water');
+            assert.equal(report.municipalityCode, 'MK0050400');
+            assert.equal(report.status, 'ongoing');
+            assert.equal(report.endsAt, null);
+            assert.equal(
+                report.startsAt?.toISOString(),
+                '2026-08-27T11:48:47.000Z',
+            );
+            assert.equal(report.externalId.length, 32);
+            assert.equal(report.title, 'Забрана за вода за пиење: Крушеани');
+            assert.equal(report.locationLabel, 'Крушеани, Кривогаштани');
+        });
+
+        it('keeps the ban ongoing at exactly 14d and ends it at 14d + 1ms', async () => {
+            const atTtl = await withFrozenClock(
+                new Date('2026-09-10T11:48:47.000Z'),
+                () => strategy.parse([krivogastaniPost]),
+            );
+            assert.equal(at(atTtl, 0).status, 'ongoing');
+
+            const pastTtl = await withFrozenClock(
+                new Date('2026-09-10T11:48:47.001Z'),
+                () => strategy.parse([krivogastaniPost]),
+            );
+            const report = at(pastTtl, 0);
+            assert.equal(report.status, 'ended');
+            assert.equal(report.endsAt, null);
+        });
+
+        it('age-gates an undated outage at 3 days', async () => {
+            const post = makePost(
+                91001,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека поради дефект има прекин во водоснабдувањето во населено место Боротино.',
+                '2026-11-14T10:00:00',
+            );
+            const atTtl = await withFrozenClock(
+                new Date('2026-11-17T10:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(at(atTtl, 0).status, 'ongoing');
+
+            const pastTtl = await withFrozenClock(
+                new Date('2026-11-17T10:00:00.001Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(pastTtl, 0);
+            assert.equal(report.status, 'ended');
+            assert.equal(report.endsAt, null);
+        });
+
+        it('builds a scheduled window for a future dated outage', async () => {
+            const post = makePost(
+                91002,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека во четврток, 22.10.2026 година, поради дефект, ќе има прекин во водоснабдувањето во периодот од 09:00 до 15:00 часот во населено место Бела Црква.',
+                '2026-10-20T09:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-10-20T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'scheduled');
+            assert.equal(
+                report.startsAt?.toISOString(),
+                '2026-10-22T07:00:00.000Z',
+            );
+            assert.equal(
+                report.endsAt?.toISOString(),
+                '2026-10-22T13:00:00.000Z',
+            );
+            assert.equal(report.locationLabel, 'Бела Црква, Кривогаштани');
+        });
+
+        it('ends a past dated outage window', async () => {
+            const post = makePost(
+                91003,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека на 22.10.2026 година ќе има прекин во водоснабдувањето во периодот од 09:00 до 15:00 часот во населено место Бела Црква.',
+                '2026-10-20T09:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-10-23T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'ended');
+            assert.equal(
+                report.endsAt?.toISOString(),
+                '2026-10-22T13:00:00.000Z',
+            );
+        });
+
+        it('spans a multi-day outage window across both local days', async () => {
+            const post = makePost(
+                91004,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека ќе има прекин во водоснабдувањето во периодот од 20.10.2026 до 25.10.2026 во населено место Бела Црква.',
+                '2026-10-15T09:00:00',
+            );
+            const mid = await withFrozenClock(
+                new Date('2026-10-22T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const midReport = at(mid, 0);
+            assert.equal(midReport.status, 'ongoing');
+            assert.equal(
+                midReport.startsAt?.toISOString(),
+                '2026-10-19T22:00:00.000Z',
+            );
+            assert.equal(
+                midReport.endsAt?.toISOString(),
+                '2026-10-25T22:59:59.999Z',
+            );
+
+            const after = await withFrozenClock(
+                new Date('2026-10-27T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(at(after, 0).status, 'ended');
+        });
+
+        it('stores an all-clear as omitted and never ongoing', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            91005,
+                            'Водата во Крушеани е безбедна и исправна за пиење',
+                            'Општина Кривогаштани известува дека водата во населено место Крушеани е здравствено исправна и безбедна за пиење.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'omitted');
+            assert.equal(report.endsAt, null);
+            assert.notEqual(report.status, 'ongoing');
+            assert.equal(report.title, 'Водата е безбедна за пиење: Крушеани');
+        });
+
+        it('drops electricity notices before any water matching', async () => {
+            for (const post of [
+                powerPost3311,
+                krivogastaniPowerPost,
+                powerPost3001,
+            ]) {
+                assert.deepEqual(await strategy.parse([post]), []);
+            }
+            assert.deepEqual(
+                await strategy.parse([
+                    powerPost3311,
+                    krivogastaniPowerPost,
+                    powerPost3001,
+                ]),
+                [],
+            );
+        });
+
+        it('drops drainage, pest-control and PDF-only public-call posts', async () => {
+            for (const post of [drainagePost, pestPost, publicCallPost]) {
+                assert.deepEqual(await strategy.parse([post]), []);
+            }
+        });
+
+        it('emits exactly one row from the seven real fixtures', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-08-28T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        krivogastaniPost,
+                        powerPost3311,
+                        krivogastaniPowerPost,
+                        powerPost3001,
+                        drainagePost,
+                        pestPost,
+                        publicCallPost,
+                    ]),
+            );
+            assert.equal(parsed.length, 1);
+            assert.equal(at(parsed, 0).rawPayload.postId, 2455);
+        });
+
+        it('extracts a settlement after "во дел од с."', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            91006,
+                            'Известување за прекин во водоснабдувањето',
+                            'Општина Кривогаштани известува дека ќе има прекин во водоснабдувањето во дел од с. Бела Црква.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]),
+            );
+            assert.equal(
+                at(parsed, 0).locationLabel,
+                'Бела Црква, Кривогаштани',
+            );
+        });
+
+        it('joins a settlement list with commas and a final и', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            91007,
+                            'Известување за прекин во водоснабдувањето',
+                            'Општина Кривогаштани известува дека ќе има прекин во водоснабдувањето во следните населени места: Бела Црква, Врбјани и Воѓани.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]),
+            );
+            assert.equal(
+                at(parsed, 0).locationLabel,
+                'Бела Црква, Врбјани и Воѓани, Кривогаштани',
+            );
+        });
+
+        it('falls back to the bare municipality label', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            91008,
+                            'Известување за прекин во водоснабдувањето',
+                            'Општина Кривогаштани известува дека ќе има прекин во водоснабдувањето.',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.locationLabel, 'Кривогаштани');
+            assert.equal(
+                report.title,
+                'Прекин во водоснабдувањето: Кривогаштани',
+            );
+        });
+
+        it('cleans the prose header and keeps the raw title', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-08-28T12:00:00.000Z'),
+                () => strategy.parse([krivogastaniPost]),
+            );
+            const report = at(parsed, 0);
+            const description = present(report.description);
+            assert.match(description, /^Се известуваат корисниците на/u);
+            assert.doesNotMatch(description, /\u00a0/u);
+            assert.doesNotMatch(description, /</u);
+            assert.doesNotMatch(description, /&nbsp;/iu);
+            assert.doesNotMatch(description, /https?:/iu);
+            assert.match(description, /\.$/u);
+            assert.deepEqual(report.rawPayload, {
+                postId: 2455,
+                date: '2026-08-27T13:48:47',
+                dateGmt: '2026-08-27T11:48:47',
+                link: 'https://krivogastani.gov.mk/javnata-cheshma-so-kisela-voda-vo-krushea/',
+                title: 'Јавната чешма со кисела вода во Крушеани не е здравствено исправна за пиење',
+            });
+        });
+
+        it('drops a power notice phrased only with електрична', async () => {
+            const plain = makePost(
+                92001,
+                'Известување за прекин на електрична енергија',
+                'Општина Кривогаштани известува дека ќе има прекин на електрична енергија во периодот од 09:00 до 15:00 часот.',
+                '2026-10-20T09:00:00',
+            );
+            assert.deepEqual(await strategy.parse([plain]), []);
+
+            const incidental = makePost(
+                92002,
+                'Известување за прекин на електрична енергија',
+                'Општина Кривогаштани известува дека поради активности на електричната мрежа ќе има прекин, а водоснабдувањето останува стабилно.',
+                '2026-10-20T09:00:00',
+            );
+            assert.deepEqual(await strategy.parse([incidental]), []);
+        });
+
+        it('does not treat a negated прекин as a water outage', async () => {
+            const negated = makePost(
+                92003,
+                'Известување за водата',
+                'Општина Кривогаштани известува дека нема прекин на водата во населено место Боротино.',
+                '2026-11-17T10:00:00',
+            );
+            assert.deepEqual(await strategy.parse([negated]), []);
+
+            const ban = makePost(
+                92004,
+                'Забрана за користење на водата за пиење во Крушеани',
+                'Водата во населено место Крушеани не е здравствено исправна за пиење, но без прекин на водата.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([ban]),
+            );
+            assert.equal(
+                at(parsed, 0).title,
+                'Забрана за вода за пиење: Крушеани',
+            );
+        });
+
+        it('parses HH.MM hour ranges', async () => {
+            const post = makePost(
+                92005,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека на 22.10.2026 година ќе има прекин во водоснабдувањето во периодот од 18.00 до 20.00 часот во населено место Бела Црква.',
+                '2026-10-20T09:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-10-20T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'scheduled');
+            assert.equal(
+                report.startsAt?.toISOString(),
+                '2026-10-22T16:00:00.000Z',
+            );
+            assert.equal(
+                report.endsAt?.toISOString(),
+                '2026-10-22T18:00:00.000Z',
+            );
+        });
+
+        it('prefers a single-place anchor over a body list', async () => {
+            const post = makePost(
+                92006,
+                'Известување за прекин во водоснабдувањето во населено место Крушеани',
+                'Општина Кривогаштани известува дека ќе има прекин во водоснабдувањето во следните населени места: Бела Црква, Врбјани и Воѓани.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(at(parsed, 0).locationLabel, 'Крушеани, Кривогаштани');
+        });
+
+        it('canonicalises known settlement names in a village list', async () => {
+            const post = makePost(
+                92007,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека ќе има прекин во водоснабдувањето во следните населени места: ПАШИНО РУВЦИ, ОБРШАНИ, КРУШЕАНИ.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(
+                at(parsed, 0).locationLabel,
+                'Пашино Рувци, Обршани и Крушеани, Кривогаштани',
+            );
+        });
+
+        it('does not truncate a village list at a doubled comma', async () => {
+            const post = makePost(
+                92008,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека ќе има прекин во водоснабдувањето во следните населени места: Кривогаштани, Обршани, Крушеани, , Боротино, Бела Црква, Врбјани.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(
+                at(parsed, 0).locationLabel,
+                'Кривогаштани, Обршани, Крушеани, Боротино, Бела Црква и Врбјани, Кривогаштани',
+            );
+        });
+        it('keeps a ban dominant when the network water is called safe', async () => {
+            const post = makePost(
+                92010,
+                'Известување за водата во Рич',
+                'Општина Кривогаштани известува дека водоводната мрежа е безбедна за пиење, а водата од чесмата во населено место Крушеани не е исправна за пиење.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'ongoing');
+            assert.equal(report.endsAt, null);
+            assert.equal(report.title, 'Забрана за вода за пиење: Крушеани');
+        });
+
+        it('keeps a water outage whose body mentions a power cut', async () => {
+            const post = makePost(
+                92011,
+                'Известување за прекин во водоснабдувањето во населено место Обршани',
+                'Поради прекин на електрична енергија не работи пумпата и во моментот има прекин во водоснабдувањето во населено место Обршани.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(parsed.length, 1);
+            const report = at(parsed, 0);
+            assert.equal(report.title, 'Прекин во водоснабдувањето: Обршани');
+            assert.equal(report.locationLabel, 'Обршани, Кривогаштани');
+            assert.equal(report.status, 'ongoing');
+            assert.equal(report.endsAt, null);
+        });
+
+        it('ends an undated outage whose body says it is finished', async () => {
+            const post = makePost(
+                92013,
+                'Известување за водата во Врбјани',
+                'Општина Кривогаштани известува дека во моментот има прекин во водоснабдувањето во населено место Врбјани. Снабдувањето е нормализирано.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'ended');
+            assert.equal(report.endsAt, null);
+        });
+
+        it('ends a dated outage window when closure wording is present', async () => {
+            const post = makePost(
+                92014,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека на 22.10.2026 година ќе има прекин во водоснабдувањето во периодот од 09:00 до 15:00 часот во населено место Бела Црква. Прекинот е завршен.',
+                '2026-10-20T09:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-10-20T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'ended');
+            assert.equal(
+                report.endsAt?.toISOString(),
+                '2026-10-22T13:00:00.000Z',
+            );
+        });
+
+        it('keeps prose inside links and strips bare URLs', async () => {
+            const withLink = makePost(
+                92015,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека има прекин во водоснабдувањето во населено место Боротино. <a href="https://krivogastani.gov.mk/wp-content/uploads/2026/10/izvestuvanie.pdf">дополнителни информации</a>',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([withLink]),
+            );
+            const description = present(at(parsed, 0).description);
+            assert.match(description, /дополнителни информации/u);
+            assert.doesNotMatch(description, /https?:/iu);
+            assert.doesNotMatch(description, /\.pdf/iu);
+            assert.doesNotMatch(description, /</u);
+
+            const urlText = makePost(
+                92016,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека има прекин во водоснабдувањето во населено место Боротино. Види <a href="https://x.mk/a">https://x.mk/a</a>.',
+                '2026-11-17T10:00:00',
+            );
+            const urlParsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([urlText]),
+            );
+            const urlDescription = present(at(urlParsed, 0).description);
+            assert.doesNotMatch(urlDescription, /https?:/iu);
+            assert.doesNotMatch(urlDescription, / \./u);
+            assert.doesNotMatch(urlDescription, / {2}/u);
+        });
+        it('is idempotent across repeated parses of the same batch', async () => {
+            const batch = [
+                krivogastaniPost,
+                powerPost3311,
+                krivogastaniPowerPost,
+                drainagePost,
+                pestPost,
+                publicCallPost,
+            ];
+            await withFrozenClock(
+                new Date('2026-08-28T12:00:00.000Z'),
+                async () => {
+                    const first = await strategy.parse(batch);
+                    const second = await strategy.parse(batch);
+                    assert.deepEqual(first, second);
                 },
             );
         });

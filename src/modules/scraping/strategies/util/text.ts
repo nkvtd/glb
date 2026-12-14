@@ -92,6 +92,27 @@ export function formatMacedonianList(items: readonly string[]): string | null {
     return `${head ? `${head}${joiner}` : ''}${last}`;
 }
 
+export function dropLeadingHeader(raw: string): string {
+    const blocks = raw.split(/<\/p\s*>|<br\s*\/?>/gi);
+    const texts = blocks.map((block) => decodeHtmlText(block));
+    const first = texts.findIndex((text) => text.length > 0);
+    if (first === -1) return raw;
+
+    let start = first;
+    while (
+        start < texts.length &&
+        !/[.!?]/u.test(texts[start] ?? '') &&
+        texts.slice(start + 1).some((text) => text.length > 0)
+    ) {
+        const next = texts.findIndex(
+            (text, index) => index > start && text.length > 0,
+        );
+        if (next === -1) return raw;
+        start = next;
+    }
+    return start === first ? raw : blocks.slice(start).join(' ');
+}
+
 export function formatDecimalComma(value: number, decimals: number): string {
     return value.toFixed(decimals).replace('.', ',');
 }

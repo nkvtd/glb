@@ -8,6 +8,7 @@ import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
 import { hashExternalId } from './util/hash.js';
 import {
     decodeHtmlText,
+    dropLeadingHeader,
     formatMacedonianList,
     formatSummarySentences,
     scanCapitalizedList,
@@ -346,29 +347,8 @@ export class OpstinaStrumicaStrategy
         return null;
     }
 
-    private dropLeadingHeader(raw: string): string {
-        const blocks = raw.split(/<\/p\s*>|<br\s*\/?>/gi);
-        const texts = blocks.map((block) => decodeHtmlText(block));
-        const first = texts.findIndex((text) => text.length > 0);
-        if (first === -1) return raw;
-
-        let start = first;
-        while (
-            start < texts.length &&
-            !/[.!?]/u.test(texts[start] ?? '') &&
-            texts.slice(start + 1).some((text) => text.length > 0)
-        ) {
-            const next = texts.findIndex(
-                (text, index) => index > start && text.length > 0,
-            );
-            if (next === -1) return raw;
-            start = next;
-        }
-        return start === first ? raw : blocks.slice(start).join(' ');
-    }
-
     private describe(title: string, rawBody: string): string {
-        const body = this.cleanText(this.dropLeadingHeader(rawBody));
+        const body = this.cleanText(dropLeadingHeader(rawBody));
         const prose =
             body
                 .replace(BOILERPLATE_RE, '')

@@ -12,6 +12,7 @@ import {
 import { nbrmRatesResponseSchema } from '../src/core/validation/nbrm-rates.js';
 import { opstinaDebrcaResponseSchema } from '../src/core/validation/opstina-debrca.js';
 import { opstinaIlindenResponseSchema } from '../src/core/validation/opstina-ilinden.js';
+import { opstinaKrivogastaniResponseSchema } from '../src/core/validation/opstina-krivogastani.js';
 import { opstinaOhridResponseSchema } from '../src/core/validation/opstina-ohrid.js';
 import { opstinaStrumicaResponseSchema } from '../src/core/validation/opstina-strumica.js';
 import { opstinaVelesResponseSchema } from '../src/core/validation/opstina-veles.js';
@@ -28,6 +29,7 @@ import {
     fuel,
     ilindenPost,
     iodaSeries,
+    krivogastaniPost,
     kumanovoPost,
     measurement,
     nbrmRate,
@@ -771,6 +773,47 @@ describe('opstinaStrumicaResponseSchema', () => {
         );
         assert.equal(
             opstinaStrumicaResponseSchema.safeParse({}).success,
+            false,
+        );
+    });
+});
+
+describe('opstinaKrivogastaniResponseSchema', () => {
+    it('parses WordPress posts with date_gmt', () => {
+        assert.equal(
+            at(opstinaKrivogastaniResponseSchema.parse([krivogastaniPost]), 0)
+                .id,
+            2455,
+        );
+    });
+
+    it('rejects non-integer ids, missing date_gmt and missing content', () => {
+        assert.equal(
+            opstinaKrivogastaniResponseSchema.safeParse([
+                { ...krivogastaniPost, id: 2455.5 },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaKrivogastaniResponseSchema.safeParse([
+                { ...krivogastaniPost, id: '2455' },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaKrivogastaniResponseSchema.safeParse([
+                { ...krivogastaniPost, date_gmt: undefined },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaKrivogastaniResponseSchema.safeParse([
+                { ...krivogastaniPost, content: { protected: false } },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaKrivogastaniResponseSchema.safeParse({}).success,
             false,
         );
     });
