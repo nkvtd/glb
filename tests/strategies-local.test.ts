@@ -4,6 +4,7 @@ import { vodovodSkopjeResponseSchema } from '../src/core/validation/vodovod-skop
 import { EvnStrategy } from '../src/modules/scraping/strategies/evn.strategy.js';
 import { MeteoalarmStrategy } from '../src/modules/scraping/strategies/meteoalarm.strategy.js';
 import { OpstinaDebrcaStrategy } from '../src/modules/scraping/strategies/opstina-debrca.strategy.js';
+import { OpstinaGevgelijaStrategy } from '../src/modules/scraping/strategies/opstina-gevgelija.strategy.js';
 import { OpstinaIlindenStrategy } from '../src/modules/scraping/strategies/opstina-ilinden.strategy.js';
 import { OpstinaKrivogastaniStrategy } from '../src/modules/scraping/strategies/opstina-krivogastani.strategy.js';
 import { OpstinaOhridStrategy } from '../src/modules/scraping/strategies/opstina-ohrid.strategy.js';
@@ -22,6 +23,7 @@ import { jsonResponse, textResponse, withFetch } from './util/fetch-mock.js';
 import {
     alert,
     debrcaPost,
+    gevgelijaPost,
     ilindenPost,
     krivogastaniPost,
     krivogastaniPowerPost,
@@ -5176,6 +5178,488 @@ describe('OpstinaKrivogastaniStrategy', () => {
             ];
             await withFrozenClock(
                 new Date('2026-08-28T12:00:00.000Z'),
+                async () => {
+                    const first = await strategy.parse(batch);
+                    const second = await strategy.parse(batch);
+                    assert.deepEqual(first, second);
+                },
+            );
+        });
+    });
+});
+
+describe('OpstinaGevgelijaStrategy', () => {
+    const strategy = new OpstinaGevgelijaStrategy(
+        'https://gevgelija.test/wp-json/wp/v2/posts?per_page=50',
+        '*/30 * * * *',
+    );
+
+    describe('fetch()', () => {
+        it('fetches and validates the upstream payload', async () => {
+            await withFetch(
+                async () => jsonResponse([gevgelijaPost]),
+                async () => {
+                    const result = await strategy.fetch();
+                    assert.ok(Array.isArray(result));
+                },
+            );
+        });
+
+        it('sends a browser JSON request', async () => {
+            await withFetch(
+                async (input, init) => {
+                    assert.equal(String(input), strategy.url);
+                    const headers = new Headers(init?.headers);
+                    assert.equal(headers.get('accept'), 'application/json');
+                    assert.match(String(headers.get('user-agent')), /Mozilla/u);
+                    return jsonResponse([gevgelijaPost]);
+                },
+                async () => {
+                    await strategy.fetch();
+                },
+            );
+        });
+
+        it('rejects non-OK responses', async () => {
+            await withFetch(
+                async () => textResponse('provider error', 406),
+                async () => {
+                    await assert.rejects(
+                        strategy.fetch(),
+                        /Fetch failed with status code 406: provider error/,
+                    );
+                },
+            );
+        });
+
+        it('rejects server errors', async () => {
+            await withFetch(
+                async () => textResponse('server error', 500),
+                async () => {
+                    await assert.rejects(
+                        strategy.fetch(),
+                        /Fetch failed with status code 500: server error/,
+                    );
+                },
+            );
+        });
+    });
+
+    describe('parse()', () => {
+        const makePost = (
+            id: number,
+            title: string,
+            body: string,
+            dateGmt: string,
+        ) => ({
+            id,
+            date: dateGmt,
+            date_gmt: dateGmt,
+            link: `https://gevgelija.gov.mk/post-${id}/`,
+            title: { rendered: title },
+            content: { rendered: body },
+        });
+
+        const roadRegimePost = makePost(
+            18687,
+            '09 – 11 јули: Внимателно возење на патот Гевгелија – Смрдлива Вода поради активности за расчистување одрони',
+            '\n<p class="wp-block-paragraph">ЈП „Македонија пат“- Секција Гевгелија, во координација со Општина Гевгелија, ги известува граѓаните и сите учесници во сообраќајот дека во периодот од 9 до 11 јули 2026 година се спроведуваат активности за машинско расчистување на одрони на регионалниот пат Гевгелија &#8211; Смрдлива Вода.</p>\n\n<p class="wp-block-paragraph">За непречено извршување на работите е воспоставен времен режим, при што сообраќајот се одвива наизменично по една сообраќајна лента. Се упатува апел до сите учесници во сообраќајот да се движат со зголемена внимателност и да ја приспособат брзината на движење, со цел безбедно одвивање на сообраќајот и непречено спроведување на активностите.</p>\n',
+            '2026-07-09T07:58:37',
+        );
+
+        const racePost = makePost(
+            14750,
+            'Гевгелија во пресрет на 5. јубилејна „November Run 2025“: Апел до граѓаните да го почитуваат сообраќајниот режим',
+            `\n<p class="wp-block-paragraph">Инклузивната трка, што ја организира Фондацијата „Ице Бегов“ &#8211; Скопје во соработка со АК „7 Ноември“- Гевгелија, ќе се одржи на 15 ноември (сабота), започнувајќи во 12:30 часот, по што следуваат детските трки од 13:30 до 15:00 часот. Главната трка е закажана за 16 ноември (недела), со старт во 10:00 часот.</p>\n\n\n\n<p class="wp-block-paragraph">Поради одржувањето на настанот, на 15 ноември, од 12:00 до 16:00 часот ќе бидат затворени улиците: „7 Ноември“ (од Амамот до „Кит-го“), „Димитар Влахов“ (до раскрсницата со улица „Ристо Фаршинин“), „Ристо Фаршинин“, „Скопска“ и „Гевгелиски партизански одреди“.</p>\n\n\n\n<p class="wp-block-paragraph">На 16 ноември, од 09:00 до 11:30 часот ќе бидат затворени улиците: „7 Ноември“ (од кружен тек- Алатница- „Кит-го“), „Ристо Фаршинин“, „Мирче Ацев“, „Таља Бикова“, „Слободан Митров Данко“ (од раскрсницата кај „Тајм аут“ до кружниот тек кај Полицијата), булевар „Гевгелија“, „Миле Пецанов“, „Деко Ковачев“ (од „Џуми“ до улица „Караорман“) и „Радован Ковачевиќ“.</p>`,
+            '2025-11-14T16:57:00',
+        );
+
+        const waterNetworkPrPost = makePost(
+            18505,
+            'Нова водоводна мрежа во „Мрзенски Рид“: започна изградбата на цевководот на улица „Александар Бел“',
+            'Општина Гевгелија известува дека започна изградбата на нова водоводна мрежа, со што ќе се обезбеди сигурно и квалитетно водоснабдување за жителите.',
+            '2026-11-10T10:00:00',
+        );
+
+        const pestPost = makePost(
+            17159,
+            'Реализирано второто ларвицидно прскање против комарци во општина Гевгелија',
+            'Активностите се спроведоа долж коритото на реката Вардар каде постојат поволни услови за задржување на вода и развој на комарци.',
+            '2026-07-20T10:00:00',
+        );
+
+        const eWastePost = makePost(
+            20670,
+            'Нови специјализирани контејнери за електричен и електронски отпад на повеќе локации во Гевгелија',
+            'Поставени се контејнери за електричен и електронски отпад.',
+            '2026-11-01T10:00:00',
+        );
+
+        const pdfPost = makePost(
+            20901,
+            'Јавно излагање на проектна програма',
+            '<div class="wp-block-file"><a href="https://gevgelija.gov.mk/wp-content/uploads/2026/10/oglas-javno-izlaganje-proektna-programa.pdf">oglas-javno-izlaganje-proektna-programa</a><a href="https://gevgelija.gov.mk/wp-content/uploads/2026/10/oglas-javno-izlaganje-proektna-programa.pdf" class="wp-block-file__button" download>Преземи</a></div>',
+            '2026-10-20T10:00:00',
+        );
+
+        const festivalPost = makePost(
+            12440,
+            'Меѓународниот фестивал „Гевгелиско културно лето“ официјално затворен',
+            'Фестивалот заврши со концерт.',
+            '2025-08-20T10:00:00',
+        );
+
+        it('maps the Negorci fountain ban onto an ongoing water report', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-10-17T12:00:00.000Z'),
+                () => strategy.parse([gevgelijaPost]),
+            );
+            assert.equal(parsed.length, 1);
+            const report = at(parsed, 0);
+            assert.equal(report.category, 'water');
+            assert.equal(report.status, 'ongoing');
+            assert.equal(report.endsAt, null);
+            assert.equal(
+                report.startsAt?.toISOString(),
+                '2026-10-15T11:48:21.000Z',
+            );
+            assert.equal(report.municipalityCode, 'MK0040500');
+            assert.equal(
+                report.title,
+                'Забрана за вода за пиење: Негорци, Конско и Смрдлива Вода',
+            );
+            assert.equal(
+                report.locationLabel,
+                'Негорци, Конско и Смрдлива Вода, Гевгелија',
+            );
+
+            const description = present(report.description);
+            assert.match(description, /^Водата од пет јавни чешми/u);
+            assert.match(
+                description,
+                /Станува збор за природната чешма „Мурџева“ во Негорци/u,
+            );
+            assert.doesNotMatch(description, /</u);
+            assert.doesNotMatch(description, /https?:/iu);
+            assert.doesNotMatch(description, /⚠/u);
+            assert.doesNotMatch(description, / {2}/u);
+            assert.match(description, /\.$/u);
+
+            assert.deepEqual(report.rawPayload, {
+                postId: 19732,
+                date: '2026-10-15T11:48:21',
+                dateGmt: '2026-10-15T11:48:21',
+                link: gevgelijaPost.link,
+                title: 'Водата од пет чешми во Негорци, Конско и Смрдлива Вода не е безбедна за пиење: Поставени табли со предупредување',
+            });
+        });
+
+        it('keeps the ban ongoing at exactly 14d and ends it at 14d + 1ms', async () => {
+            const atTtl = await withFrozenClock(
+                new Date('2026-10-29T11:48:21.000Z'),
+                () => strategy.parse([gevgelijaPost]),
+            );
+            assert.equal(at(atTtl, 0).status, 'ongoing');
+
+            const pastTtl = await withFrozenClock(
+                new Date('2026-10-29T11:48:21.001Z'),
+                () => strategy.parse([gevgelijaPost]),
+            );
+            const report = at(pastTtl, 0);
+            assert.equal(report.status, 'ended');
+            assert.equal(report.endsAt, null);
+        });
+
+        it('keeps a ban dominant when the network water is called safe', async () => {
+            const post = makePost(
+                92020,
+                'Известување за водата',
+                'Општина Гевгелија известува дека водоводната мрежа е безбедна за пиење, а водата од чешмата „Мурџева“ во Негорци не е исправна за пиење.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'ongoing');
+            assert.equal(report.title, 'Забрана за вода за пиење: Негорци');
+            assert.equal(report.locationLabel, 'Негорци, Гевгелија');
+        });
+
+        it('stores an all-clear as omitted and never ongoing', async () => {
+            const post = makePost(
+                92021,
+                'Водата во Негорци е здравствено исправна',
+                'Општина Гевгелија известува дека водата во Негорци е здравствено исправна и безбедна за пиење.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'omitted');
+            assert.notEqual(report.status, 'ongoing');
+            assert.equal(report.title, 'Водата е безбедна за пиење: Негорци');
+        });
+
+        it('maps the regional road regime onto a timed road report', async () => {
+            const inside = await withFrozenClock(
+                new Date('2026-07-10T12:00:00.000Z'),
+                () => strategy.parse([roadRegimePost]),
+            );
+            const report = at(inside, 0);
+            assert.equal(report.category, 'road');
+            assert.equal(report.status, 'ongoing');
+            assert.equal(
+                report.startsAt?.toISOString(),
+                '2026-07-08T22:00:00.000Z',
+            );
+            assert.equal(
+                report.endsAt?.toISOString(),
+                '2026-07-11T21:59:59.999Z',
+            );
+            assert.equal(
+                report.title,
+                'Времен режим на сообраќај: регионалниот пат Гевгелија – Смрдлива Вода',
+            );
+            assert.equal(
+                report.locationLabel,
+                'регионалниот пат Гевгелија – Смрдлива Вода',
+            );
+
+            const later = await withFrozenClock(
+                new Date('2026-09-01T12:00:00.000Z'),
+                () => strategy.parse([roadRegimePost]),
+            );
+            assert.equal(at(later, 0).status, 'ended');
+        });
+
+        it('spans both race-day street closures in one road window', async () => {
+            const inside = await withFrozenClock(
+                new Date('2025-11-15T12:00:00.000Z'),
+                () => strategy.parse([racePost]),
+            );
+            const report = at(inside, 0);
+            assert.equal(report.category, 'road');
+            assert.equal(report.status, 'ongoing');
+            assert.equal(report.title, 'Сообраќајно известување: Гевгелија');
+            assert.equal(report.locationLabel, 'Гевгелија');
+            assert.equal(
+                report.startsAt?.toISOString(),
+                '2025-11-15T11:00:00.000Z',
+            );
+            assert.equal(
+                report.endsAt?.toISOString(),
+                '2025-11-16T10:30:00.000Z',
+            );
+
+            const later = await withFrozenClock(
+                new Date('2025-11-17T12:00:00.000Z'),
+                () => strategy.parse([racePost]),
+            );
+            assert.equal(at(later, 0).status, 'ended');
+        });
+
+        it('age-gates an undated road notice at 7 days', async () => {
+            const post = makePost(
+                92022,
+                'Известување за сообраќај',
+                'Општина Гевгелија известува дека е воспоставен времен режим на сообраќај поради работи.',
+                '2026-11-10T10:00:00',
+            );
+            const atTtl = await withFrozenClock(
+                new Date('2026-11-17T10:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(at(atTtl, 0).status, 'ongoing');
+
+            const pastTtl = await withFrozenClock(
+                new Date('2026-11-17T10:00:00.001Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(pastTtl, 0);
+            assert.equal(report.status, 'ended');
+            assert.equal(report.endsAt, null);
+        });
+
+        it('ends closed outages and closed road notices', async () => {
+            const outage = makePost(
+                92023,
+                'Известување за водата',
+                'Општина Гевгелија известува дека во моментот има прекин во водоснабдувањето во Негорци. Прекинот е завршен.',
+                '2026-11-17T10:00:00',
+            );
+            const road = makePost(
+                92024,
+                'Известување за сообраќај',
+                'Општина Гевгелија известува дека е воспоставен времен режим на сообраќај поради работи. Режимот е завршен.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([outage, road]),
+            );
+            assert.equal(parsed.length, 2);
+            for (const report of parsed) {
+                assert.equal(report.status, 'ended');
+                assert.equal(report.endsAt, null);
+            }
+        });
+
+        it('keeps a water outage whose body mentions a power cut', async () => {
+            const post = makePost(
+                92025,
+                'Известување за прекин во водоснабдувањето во Негорци',
+                'Поради прекин на електрична енергија не работи пумпата и во моментот има прекин во водоснабдувањето.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(parsed.length, 1);
+            const report = at(parsed, 0);
+            assert.equal(report.category, 'water');
+            assert.equal(report.title, 'Прекин во водоснабдувањето: Негорци');
+            assert.equal(report.status, 'ongoing');
+            assert.equal(report.endsAt, null);
+        });
+
+        it('drops water-network PR, pest control, e-waste, PDF-only and festival noise', async () => {
+            for (const post of [
+                waterNetworkPrPost,
+                pestPost,
+                eWastePost,
+                pdfPost,
+                festivalPost,
+            ]) {
+                assert.deepEqual(await strategy.parse([post]), []);
+            }
+        });
+
+        it('emits exactly three rows from the two road notices and the ban', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-10-17T12:00:00.000Z'),
+                () => strategy.parse([gevgelijaPost, roadRegimePost, racePost]),
+            );
+            assert.equal(parsed.length, 3);
+            assert.deepEqual(parsed.map((report) => report.category).sort(), [
+                'road',
+                'road',
+                'water',
+            ]);
+        });
+
+        it('does not treat a non-potable pool with no drinking context as a ban', async () => {
+            const post = makePost(
+                92030,
+                'Известување за базенот',
+                'Водата во базенот не е безбедна поради чистење.',
+                '2026-11-17T10:00:00',
+            );
+            assert.deepEqual(await strategy.parse([post]), []);
+        });
+
+        it('does not treat a negated closure word as closed', async () => {
+            const road = makePost(
+                92031,
+                'Известување за сообраќај',
+                'Општина Гевгелија известува дека е воспоставен времен режим додека не се завршени работите.',
+                '2026-11-10T10:00:00',
+            );
+            const roadParsed = await withFrozenClock(
+                new Date('2026-11-11T12:00:00.000Z'),
+                () => strategy.parse([road]),
+            );
+            const roadReport = at(roadParsed, 0);
+            assert.equal(roadReport.status, 'ongoing');
+            assert.equal(roadReport.endsAt, null);
+
+            const outage = makePost(
+                92032,
+                'Известување за водата',
+                'Општина Гевгелија известува дека во моментот има прекин во водоснабдувањето. Прекинот не е укинат.',
+                '2026-11-17T10:00:00',
+            );
+            const outageParsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([outage]),
+            );
+            const outageReport = at(outageParsed, 0);
+            assert.equal(outageReport.status, 'ongoing');
+            assert.equal(outageReport.endsAt, null);
+        });
+
+        it('rolls the year over for a road window earlier than the publish month', async () => {
+            const post = makePost(
+                92033,
+                'Известување за сообраќај',
+                'Општина Гевгелија известува дека на 10 јануари, од 08:00 до 12:00 часот ќе бидат затворени улиците: „7 Ноември“.',
+                '2026-12-20T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-12-20T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(report.status, 'scheduled');
+            assert.equal(
+                report.startsAt?.toISOString(),
+                '2027-01-10T07:00:00.000Z',
+            );
+            assert.equal(
+                report.endsAt?.toISOString(),
+                '2027-01-10T11:00:00.000Z',
+            );
+        });
+
+        it('stops the regional road name before a trailing sentence', async () => {
+            const post = makePost(
+                92034,
+                'Известување за сообраќај',
+                'Општина Гевгелија известува дека е воспоставен времен режим на регионалниот пат Гевгелија – Смрдлива Вода Се известуваат граѓаните да возат внимателно.',
+                '2026-11-10T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-11T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            const report = at(parsed, 0);
+            assert.equal(
+                report.title,
+                'Времен режим на сообраќај: регионалниот пат Гевгелија – Смрдлива Вода',
+            );
+            assert.equal(
+                report.locationLabel,
+                'регионалниот пат Гевгелија – Смрдлива Вода',
+            );
+        });
+
+        it('extracts a capitalised fountain mention case-insensitively', async () => {
+            const post = makePost(
+                92035,
+                'Известување за водата',
+                'Општина Гевгелија известува дека Чешмата во Конско не е исправна за пиење.',
+                '2026-11-17T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(at(parsed, 0).locationLabel, 'Конско, Гевгелија');
+        });
+        it('is idempotent across repeated parses of the same batch', async () => {
+            const batch = [
+                gevgelijaPost,
+                roadRegimePost,
+                racePost,
+                waterNetworkPrPost,
+                pestPost,
+            ];
+            await withFrozenClock(
+                new Date('2026-10-17T12:00:00.000Z'),
                 async () => {
                     const first = await strategy.parse(batch);
                     const second = await strategy.parse(batch);

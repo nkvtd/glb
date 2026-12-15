@@ -16,6 +16,7 @@ import {
     buildLocalWindow,
     deriveLifecycleStatus,
     formatIsoDay,
+    MACEDONIAN_MONTHS,
     parseWordPressPublishDate,
 } from './util/time.js';
 
@@ -61,21 +62,6 @@ const NUMERIC_DAY_RE = /(\d{1,2})\.(\d{1,2})\.(\d{4})/u;
 
 const DAY_TIME_RE =
     /од\s+(\d{1,2})(?::(\d{2}))?\s*(?:часот\s+)?до\s+(\d{1,2})(?::(\d{2}))?/iu;
-
-const MACEDONIAN_MONTHS: Record<string, number> = {
-    јануари: 1,
-    февруари: 2,
-    март: 3,
-    април: 4,
-    мај: 5,
-    јуни: 6,
-    јули: 7,
-    август: 8,
-    септември: 9,
-    октомври: 10,
-    ноември: 11,
-    декември: 12,
-};
 
 type EventWindow = {
     startsAt: Date;

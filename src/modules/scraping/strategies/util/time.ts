@@ -122,3 +122,18 @@ export function deriveLifecycleStatus(
 
     return now < startsAt ? 'scheduled' : 'ongoing';
 }
+
+export const MACEDONIAN_MONTHS: Record<string, number> = {
+    јануари: 1,
+    февруари: 2,
+    март: 3,
+    април: 4,
+    мај: 5,
+    јуни: 6,
+    јули: 7,
+    август: 8,
+    септември: 9,
+    октомври: 10,
+    ноември: 11,
+    декември: 12,
+};

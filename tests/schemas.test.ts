@@ -11,6 +11,7 @@ import {
 } from '../src/core/validation/moepp.js';
 import { nbrmRatesResponseSchema } from '../src/core/validation/nbrm-rates.js';
 import { opstinaDebrcaResponseSchema } from '../src/core/validation/opstina-debrca.js';
+import { opstinaGevgelijaResponseSchema } from '../src/core/validation/opstina-gevgelija.js';
 import { opstinaIlindenResponseSchema } from '../src/core/validation/opstina-ilinden.js';
 import { opstinaKrivogastaniResponseSchema } from '../src/core/validation/opstina-krivogastani.js';
 import { opstinaOhridResponseSchema } from '../src/core/validation/opstina-ohrid.js';
@@ -27,6 +28,7 @@ import {
     debrcaPost,
     emscFeature,
     fuel,
+    gevgelijaPost,
     ilindenPost,
     iodaSeries,
     krivogastaniPost,
@@ -814,6 +816,40 @@ describe('opstinaKrivogastaniResponseSchema', () => {
         );
         assert.equal(
             opstinaKrivogastaniResponseSchema.safeParse({}).success,
+            false,
+        );
+    });
+});
+
+describe('opstinaGevgelijaResponseSchema', () => {
+    it('parses WordPress posts with date_gmt', () => {
+        assert.equal(
+            at(opstinaGevgelijaResponseSchema.parse([gevgelijaPost]), 0).id,
+            19732,
+        );
+    });
+
+    it('rejects string ids, missing date_gmt and missing content', () => {
+        assert.equal(
+            opstinaGevgelijaResponseSchema.safeParse([
+                { ...gevgelijaPost, id: '19732' },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaGevgelijaResponseSchema.safeParse([
+                { ...gevgelijaPost, date_gmt: undefined },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaGevgelijaResponseSchema.safeParse([
+                { ...gevgelijaPost, content: { protected: false } },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaGevgelijaResponseSchema.safeParse({}).success,
             false,
         );
     });
