@@ -35,7 +35,7 @@
     "zod-validation-error": "^5.0.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.21.0",
     "rimraf": "^6.1.5",
