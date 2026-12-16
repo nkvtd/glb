@@ -39,7 +39,7 @@
     "@types/node": "^26.6.12",
     "@types/pg": "^8.21.0",
     "rimraf": "^6.1.5",
-    "tsx": "^4.23.11",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
   "overrides": {
