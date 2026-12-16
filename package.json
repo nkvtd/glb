@@ -38,7 +38,7 @@
     "@biomejs/biome": "^2.6.10",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.21.0",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.5",
     "tsx": "^4.23.11",
     "typescript": "^7.0.2"
   },
