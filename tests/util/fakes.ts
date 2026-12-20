@@ -2,20 +2,25 @@ import type { SQL } from 'drizzle-orm';
 import type { EventItem, ReportItem } from '../../src/core/schema.js';
 import type { AlertDispatcher } from '../../src/infrastructure/alerting/dispatcher.js';
 import type { DbOrTx } from '../../src/infrastructure/database/db.js';
-import type { MunicipalityResolver } from '../../src/modules/scraping/resolver.js';
+import type {
+    MunicipalityRef,
+    MunicipalityResolver,
+} from '../../src/modules/scraping/resolver.js';
 import { sqlParams } from './assertions.js';
 
 export type FakeResolverOverrides = {
     /** Exact-match map for `resolveText`, or a custom callback. */
-    text?: Map<string, string> | ((text?: string | null) => string | null);
+    text?:
+        | Map<string, MunicipalityRef>
+        | ((text?: string | null) => MunicipalityRef | null);
     /** Fixed result for every `resolveCoords` call, or a custom callback. */
     coords?:
-        | { code: string; name: string }
+        | MunicipalityRef
         | null
         | ((
               lng?: number | null,
               lat?: number | null,
-          ) => Promise<{ code: string; name: string } | null>);
+          ) => Promise<MunicipalityRef | null>);
     /** Fixed list for every `resolveRegion` call, or a custom callback. */
     region?:
         | Array<{ code: string; nameMk: string }>
@@ -27,7 +32,7 @@ export type FakeResolverOverrides = {
 export function createFakeResolver(
     overrides: FakeResolverOverrides = {},
 ): MunicipalityResolver {
-    const resolveText = (text?: string | null): string | null => {
+    const resolveText = (text?: string | null): MunicipalityRef | null => {
         if (typeof overrides.text === 'function') return overrides.text(text);
         if (overrides.text instanceof Map) {
             return text ? (overrides.text.get(text) ?? null) : null;
@@ -38,7 +43,7 @@ export function createFakeResolver(
     const resolveCoords = (
         lng?: number | null,
         lat?: number | null,
-    ): Promise<{ code: string; name: string } | null> => {
+    ): Promise<MunicipalityRef | null> => {
         if (typeof overrides.coords === 'function') {
             return overrides.coords(lng, lat);
         }
@@ -67,16 +72,45 @@ export function createStandardFakeResolver(): MunicipalityResolver {
         text: (raw) => {
             if (!raw) return null;
             const upper = raw.toUpperCase();
-            if (upper.includes('АЕРОДРОМ')) return 'MK0080901';
-            if (upper.includes('КАРПОШ')) return 'MK0080907';
-            if (upper.includes('ГАЗИ БАБА')) return 'MK0080904';
-            if (upper.includes('МАВРОВО')) return 'MK0060401';
+            if (upper.includes('АЕРОДРОМ'))
+                return {
+                    code: 'MK0080901',
+                    nameMk: 'Аеродром',
+                    nameEn: 'Aerodrom',
+                    regionCode: 'MK008',
+                };
+            if (upper.includes('КАРПОШ'))
+                return {
+                    code: 'MK0080907',
+                    nameMk: 'Карпош',
+                    nameEn: 'Karposh',
+                    regionCode: 'MK008',
+                };
+            if (upper.includes('ГАЗИ БАБА'))
+                return {
+                    code: 'MK0080904',
+                    nameMk: 'Гази Баба',
+                    nameEn: 'Gazi Baba',
+                    regionCode: 'MK008',
+                };
+            if (upper.includes('МАВРОВО'))
+                return {
+                    code: 'MK0060401',
+                    nameMk: 'Маврово и Ростуша',
+                    nameEn: 'Mavrovo and Rostusha',
+                    regionCode: 'MK006',
+                };
             return null;
         },
         coords: async (lng, lat) => {
             if (!lng || !lat) return null;
             if (lng > 21.3 && lng < 21.6 && lat > 41.9 && lat < 42.1) {
-                return { code: 'MK0080907', name: 'Карпош' };
+                return {
+                    code: 'MK0080907',
+                    nameMk: 'Карпош',
+                    nameEn: 'Karposh',
+                    regionCode: 'MK008',
+                };
             }
             return null;
         },
@@ -99,7 +133,7 @@ export type ResolverRow = {
 
 export function createResolverDb(rows: readonly ResolverRow[]) {
     let selectCount = 0;
-    let coordinateRows: Array<{ code: string; name: string }> = [];
+    let coordinateRows: ResolverRow[] = [];
 
     const db = {
         select: () => ({
@@ -118,7 +152,7 @@ export function createResolverDb(rows: readonly ResolverRow[]) {
         get selectCount() {
             return selectCount;
         },
-        setCoordinateRows(value: Array<{ code: string; name: string }>) {
+        setCoordinateRows(value: ResolverRow[]) {
             coordinateRows = value;
         },
     };

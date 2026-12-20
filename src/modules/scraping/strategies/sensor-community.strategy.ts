@@ -180,7 +180,7 @@ export class SensorCommunityStrategy
 
             if (!municipalityCode) continue;
 
-            const municipalityName = municipalityData?.name ?? null;
+            const municipalityName = municipalityData?.nameMk ?? null;
             if (!municipalityName) continue;
 
             const summary: SensorCommunityStationSummary = {

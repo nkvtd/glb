@@ -68,29 +68,63 @@ describe('MunicipalityResolver', () => {
         await resolver.init();
 
         assert.equal(mock.selectCount, 1);
-        assert.equal(resolver.resolveText('Карпош'), 'MK0080907');
-        assert.equal(resolver.resolveText('karposh'), 'MK0080907');
-        assert.equal(resolver.resolveText('Štip'), 'MK0021100');
-        assert.equal(resolver.resolveText('Češinovo-Obleševo'), 'MK0021000');
-        assert.equal(resolver.resolveText('Cucer Sandevo'), 'MK0081600');
-        assert.equal(resolver.resolveText('Strumica'), 'MK0041000');
-        assert.equal(resolver.resolveText('Mavrovo and Rostusa'), 'MK0060700');
-        assert.equal(resolver.resolveText('Ǵorče Petrov'), 'MK0080906');
-        assert.equal(resolver.resolveText('Gjorce Petrov'), 'MK0080906');
-        assert.equal(resolver.resolveText('АЕРОДРОМ - ГАЗИ БАБА'), 'MK0080904');
+        assert.equal(resolver.resolveText('Карпош')?.code, 'MK0080907');
+        assert.equal(resolver.resolveText('karposh')?.code, 'MK0080907');
+        assert.equal(resolver.resolveText('Štip')?.code, 'MK0021100');
         assert.equal(
-            resolver.resolveText('адреса кај Гази Баба Центар'),
+            resolver.resolveText('Češinovo-Obleševo')?.code,
+            'MK0021000',
+        );
+        assert.equal(resolver.resolveText('Cucer Sandevo')?.code, 'MK0081600');
+        assert.equal(resolver.resolveText('Strumica')?.code, 'MK0041000');
+        assert.equal(
+            resolver.resolveText('Mavrovo and Rostusa')?.code,
+            'MK0060700',
+        );
+        assert.equal(resolver.resolveText('Ǵorče Petrov')?.code, 'MK0080906');
+        assert.equal(resolver.resolveText('Gjorce Petrov')?.code, 'MK0080906');
+        assert.equal(
+            resolver.resolveText('АЕРОДРОМ - ГАЗИ БАБА')?.code,
+            'MK0080904',
+        );
+        assert.equal(
+            resolver.resolveText('адреса кај Гази Баба Центар')?.code,
             'MK0080999',
         );
         assert.equal(resolver.resolveText('непозната локација'), null);
         assert.equal(resolver.resolveText('   '), null);
         assert.equal(resolver.resolveText(null), null);
         assert.deepEqual(resolver.resolveRegion(' mk008 '), [
-            { code: 'MK0080907', nameMk: 'Карпош' },
-            { code: 'MK0080904', nameMk: 'Гази Баба' },
-            { code: 'MK0080999', nameMk: 'Гази Баба Центар' },
-            { code: 'MK0081600', nameMk: 'Чучер - Сандево' },
-            { code: 'MK0080906', nameMk: 'Ѓорче Петров' },
+            {
+                code: 'MK0080907',
+                nameMk: 'Карпош',
+                nameEn: 'Karposh',
+                regionCode: 'MK008',
+            },
+            {
+                code: 'MK0080904',
+                nameMk: 'Гази Баба',
+                nameEn: 'Gazi Baba',
+                regionCode: 'MK008',
+            },
+            {
+                code: 'MK0080999',
+                nameMk: 'Гази Баба Центар',
+                nameEn: 'Gazi Baba Center',
+                regionCode: 'MK008',
+            },
+            {
+                code: 'MK0081600',
+                nameMk: 'Чучер - Сандево',
+                nameEn: 'Chucher - Sandevo',
+                regionCode: 'MK008',
+            },
+            {
+                code: 'MK0080906',
+                nameMk: 'Ѓорче Петров',
+                nameEn: 'Gjorche Petrov',
+                regionCode: 'MK008',
+            },
         ]);
         assert.deepEqual(resolver.resolveRegion('unknown'), []);
     });
@@ -109,14 +143,25 @@ describe('MunicipalityResolver', () => {
         );
         assert.equal(mock.selectCount, afterInit);
 
-        mock.setCoordinateRows([{ code: 'MK0080907', name: 'Карпош' }]);
+        mock.setCoordinateRows([
+            {
+                code: 'MK0080907',
+                nameMk: 'Карпош',
+                nameEn: 'Karposh',
+                regionCode: 'MK008',
+            },
+        ]);
         assert.deepEqual(await resolver.resolveCoords(21.42, 42), {
             code: 'MK0080907',
-            name: 'Карпош',
+            nameMk: 'Карпош',
+            nameEn: 'Karposh',
+            regionCode: 'MK008',
         });
         assert.deepEqual(await resolver.resolveCoords(21.42, 42), {
             code: 'MK0080907',
-            name: 'Карпош',
+            nameMk: 'Карпош',
+            nameEn: 'Karposh',
+            regionCode: 'MK008',
         });
         assert.equal(mock.selectCount, afterInit + 1);
 

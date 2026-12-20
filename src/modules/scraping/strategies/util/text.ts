@@ -140,3 +140,23 @@ export function decodeHtmlText(raw: string): string {
         .replace(/\s+/g, ' ')
         .trim();
 }
+
+export function normalizePlaceName(text: string): string {
+    return text
+        .normalize('NFD')
+        .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+        .normalize('NFC')
+        .toUpperCase()
+        .replace(/CH/g, 'C')
+        .replace(/SH/g, 'S')
+        .replace(/TS/g, 'C')
+        .replace(/ZH/g, 'Z')
+        .replace(/GJ/g, 'G')
+        .replace(/KJ/g, 'K')
+        .replace(/LJ/g, 'L')
+        .replace(/NJ/g, 'N')
+        .replace(/DZ/g, 'D')
+        .replace(/\s*-\s*/g, '-')
+        .replace(/\s+/g, ' ')
+        .trim();
+}

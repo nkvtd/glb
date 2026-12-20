@@ -90,8 +90,8 @@ export class VodovodSkopjeStrategy
                     : null;
 
                 const code =
-                    this.resolver.resolveText(rawMunicipality) ??
-                    this.resolver.resolveText(municipality) ??
+                    this.resolver.resolveText(rawMunicipality)?.code ??
+                    this.resolver.resolveText(municipality)?.code ??
                     (geometry
                         ? await this.resolver
                               .resolveCoords(geometry.x, geometry.y)

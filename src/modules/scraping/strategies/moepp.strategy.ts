@@ -96,9 +96,10 @@ export class MoeppStrategy
                 (await this.resolver
                     .resolveCoords(station.longitude, station.latitude)
                     .then((result) => result?.code ?? null)) ??
-                this.resolver.resolveText(station.name) ??
-                this.resolver.resolveText(station.city) ??
-                this.resolver.resolveText(station.address);
+                this.resolver.resolveText(station.name)?.code ??
+                this.resolver.resolveText(station.city)?.code ??
+                this.resolver.resolveText(station.address)?.code ??
+                null;
 
             reports.push({
                 externalId: this.buildExternalId(

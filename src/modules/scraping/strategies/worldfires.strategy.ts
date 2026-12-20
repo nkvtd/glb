@@ -80,7 +80,7 @@ export class WorldFiresStrategy
 
             const isDomestic = resolved !== null;
             const municipalityCode = resolved?.code ?? null;
-            const locationLabel = resolved?.name ?? 'Пограничен регион';
+            const locationLabel = resolved?.nameMk ?? 'Пограничен регион';
             const satellite = item.satellite.trim() || 'VIIRS';
             const sensor = item.sensor.trim().toUpperCase() || 'VIIRS';
 

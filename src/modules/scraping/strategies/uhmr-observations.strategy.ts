@@ -236,7 +236,7 @@ export class UhmrObservationsStrategy
                           )?.code
                         : null) ??
                     STATION_MUNICIPALITY_OVERRIDES_MK[station] ??
-                    this.resolver.resolveText(station) ??
+                    this.resolver.resolveText(station)?.code ??
                     null;
 
                 reports.push(

@@ -58,7 +58,7 @@ export class EmscStrategy
             const isDomestic = resolved !== null;
             const municipalityCode = resolved?.code ?? null;
             const locationLabel =
-                resolved?.name ?? this.formatBorderRegion(p.flynn_region);
+                resolved?.nameMk ?? this.formatBorderRegion(p.flynn_region);
 
             const magFormatted = p.mag.toFixed(1);
             const magnitudeType = p.magtype.trim().toUpperCase() || 'ML';

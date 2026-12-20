@@ -110,13 +110,10 @@ export class IodaReportsStrategy
             if (IGNORED_REGION_CODES.has(item.entityCode)) continue;
             const lookupName =
                 REGION_NAME_OVERRIDES[item.entityCode] ?? item.entityName;
-            const municipalityCode = this.resolver.resolveText(lookupName);
-            if (!municipalityCode) continue;
-            const municipalityName =
-                this.resolver
-                    .resolveRegion(municipalityCode.slice(0, 5))
-                    .find((m) => m.code === municipalityCode)?.nameMk ??
-                lookupName;
+            const resolved = this.resolver.resolveText(lookupName);
+            if (!resolved) continue;
+            const municipalityCode = resolved.code;
+            const municipalityName = resolved.nameMk;
             const group = grouped.get(municipalityCode) ?? {
                 municipalityName,
                 regionCodes: new Set<string>(),

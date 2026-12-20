@@ -156,9 +156,9 @@ export class MeteoalarmStrategy
                         ? regionMunicipalities
                         : [
                               {
-                                  code: this.resolver.resolveText(
-                                      area.areaDesc,
-                                  ),
+                                  code:
+                                      this.resolver.resolveText(area.areaDesc)
+                                          ?.code ?? null,
                                   nameMk: area.areaDesc.trim(),
                               },
                           ];

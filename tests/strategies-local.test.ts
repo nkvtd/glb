@@ -178,7 +178,12 @@ describe('EvnStrategy', () => {
                         text: (text) => {
                             placeFallbackCalls.push(text ?? '');
                             return text === 'НЕПОЗНАТО-СКОПЈЕ'
-                                ? 'MK0080901'
+                                ? {
+                                      code: 'MK0080901',
+                                      nameMk: 'Аеродром',
+                                      nameEn: 'Aerodrom',
+                                      regionCode: 'MK008',
+                                  }
                                 : null;
                         },
                     }),
@@ -415,7 +420,12 @@ describe('VodovodSkopjeStrategy', () => {
                     '*/30 * * * *',
                     createFakeResolver({
                         text: () => null,
-                        coords: { code: 'MK0080907', name: 'Карпош' },
+                        coords: {
+                            code: 'MK0080907',
+                            nameMk: 'Карпош',
+                            nameEn: 'Karposh',
+                            regionCode: 'MK008',
+                        },
                     }),
                 );
                 const coordinateReport = at(

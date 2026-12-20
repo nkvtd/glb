@@ -57,8 +57,9 @@ export class EvnStrategy
                 title: this.formatTitle(type, locationLabel),
                 description: this.formatDescription(address),
                 municipalityCode:
-                    this.resolver.resolveText(locationLabel) ??
-                    this.resolver.resolveText(place),
+                    this.resolver.resolveText(locationLabel)?.code ??
+                    this.resolver.resolveText(place)?.code ??
+                    null,
                 locationLabel: locationLabel,
                 status: status,
                 observedAt: now,

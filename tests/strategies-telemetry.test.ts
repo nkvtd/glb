@@ -363,7 +363,14 @@ describe('MoeppStrategy', () => {
                     coords: null,
                     text: (text) => {
                         resolutionCalls.push(text ?? '');
-                        return text === 'Address Z' ? 'MK0080907' : null;
+                        return text === 'Address Z'
+                            ? {
+                                  code: 'MK0080907',
+                                  nameMk: 'Карпош',
+                                  nameEn: 'Karposh',
+                                  regionCode: 'MK008',
+                              }
+                            : null;
                     },
                 }),
             );
@@ -1066,7 +1073,12 @@ describe('UhmrObservationsStrategy', () => {
                 coords: async (lng, lat) => {
                     coordsCalls.push({ lng, lat });
                     if (lng === 20.6958 && lat === 41.5372) {
-                        return { code: 'MK0060700', name: 'Маврово и Ростуша' };
+                        return {
+                            code: 'MK0060700',
+                            nameMk: 'Маврово и Ростуша',
+                            nameEn: 'Mavrovo and Rostusha',
+                            regionCode: 'MK006',
+                        };
                     }
                     return null;
                 },
@@ -1095,8 +1107,18 @@ describe('UhmrObservationsStrategy', () => {
                 'http://uhmr.test',
                 '*/30 * * * *',
                 createFakeResolver({
-                    text: () => 'MK9999900',
-                    coords: async () => ({ code: 'MK0010100', name: 'Велес' }),
+                    text: () => ({
+                        code: 'MK9999900',
+                        nameMk: 'Непознато',
+                        nameEn: 'Unknown',
+                        regionCode: 'MK999',
+                    }),
+                    coords: async () => ({
+                        code: 'MK0010100',
+                        nameMk: 'Велес',
+                        nameEn: 'Veles',
+                        regionCode: 'MK001',
+                    }),
                 }),
             );
             const stipRows = await textLosing.parse(uhmrPage);
@@ -1137,8 +1159,18 @@ describe('UhmrObservationsStrategy', () => {
                 'http://uhmr.test',
                 '*/30 * * * *',
                 createFakeResolver({
-                    text: () => 'MK0060900',
-                    coords: async () => ({ code: 'MK0010100', name: 'Велес' }),
+                    text: () => ({
+                        code: 'MK0060900',
+                        nameMk: 'Тетово',
+                        nameEn: 'Tetovo',
+                        regionCode: 'MK006',
+                    }),
+                    coords: async () => ({
+                        code: 'MK0010100',
+                        nameMk: 'Велес',
+                        nameEn: 'Veles',
+                        regionCode: 'MK001',
+                    }),
                 }),
             );
 
@@ -1214,7 +1246,14 @@ describe('UhmrObservationsStrategy', () => {
             const wrongCity = new UhmrObservationsStrategy(
                 'http://uhmr.test',
                 '*/30 * * * *',
-                createFakeResolver({ text: () => 'MK0060900' }),
+                createFakeResolver({
+                    text: () => ({
+                        code: 'MK0060900',
+                        nameMk: 'Тетово',
+                        nameEn: 'Tetovo',
+                        regionCode: 'MK006',
+                    }),
+                }),
             );
             const rows = await wrongCity.parse(villagePage);
             const byLabel = new Map(
@@ -2785,21 +2824,37 @@ describe('IodaEventsStrategy', () => {
 describe('IodaReportsStrategy', () => {
     const fixedNow = new Date('2026-11-13T12:00:00Z');
     const timestamp = Math.floor(fixedNow.getTime() / 1000);
-    const names: Record<string, string> = {
-        Štip: 'MK0021100',
-        Струмица: 'MK0041000',
-        Кичево: 'MK0030700',
-        Tetovo: 'MK0060900',
-    };
-    const regions: Record<string, Array<{ code: string; nameMk: string }>> = {
-        MK002: [{ code: 'MK0021100', nameMk: 'Штип' }],
-        MK004: [{ code: 'MK0041000', nameMk: 'Струмица' }],
-        MK003: [{ code: 'MK0030700', nameMk: 'Кичево' }],
-        MK006: [{ code: 'MK0060900', nameMk: 'Тетово' }],
+    const names: Record<
+        string,
+        { code: string; nameMk: string; nameEn: string; regionCode: string }
+    > = {
+        Štip: {
+            code: 'MK0021100',
+            nameMk: 'Штип',
+            nameEn: 'Stip',
+            regionCode: 'MK002',
+        },
+        Струмица: {
+            code: 'MK0041000',
+            nameMk: 'Струмица',
+            nameEn: 'Strumica',
+            regionCode: 'MK004',
+        },
+        Кичево: {
+            code: 'MK0030700',
+            nameMk: 'Кичево',
+            nameEn: 'Kichevo',
+            regionCode: 'MK003',
+        },
+        Tetovo: {
+            code: 'MK0060900',
+            nameMk: 'Тетово',
+            nameEn: 'Tetovo',
+            regionCode: 'MK006',
+        },
     };
     const resolver = createFakeResolver({
         text: (text) => (text ? (names[text] ?? null) : null),
-        region: (regionCode) => (regionCode ? (regions[regionCode] ?? []) : []),
     });
     const makeRegion = (
         code: string,
