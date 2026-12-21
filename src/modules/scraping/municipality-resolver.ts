@@ -37,6 +37,7 @@ export class MunicipalityResolver {
             .from(schema.municipalities);
 
         const nameEntries: Array<[string, MunicipalityRef]> = [];
+
         const seenInRegion = new Set<string>();
 
         for (const row of rows) {
@@ -49,10 +50,12 @@ export class MunicipalityResolver {
             };
 
             this.codeIndex.set(ref.code, ref);
+
             nameEntries.push([normalizePlaceName(ref.nameMk), ref]);
             nameEntries.push([normalizePlaceName(ref.nameEn), ref]);
 
             const dedupeKey = `${regionCode}:${normalizePlaceName(ref.nameMk)}`;
+
             if (!seenInRegion.has(dedupeKey)) {
                 seenInRegion.add(dedupeKey);
                 const list = this.regionIndex.get(regionCode) ?? [];
@@ -66,7 +69,6 @@ export class MunicipalityResolver {
         for (const [normalizedName, ref] of nameEntries) {
             this.nameIndex.set(normalizedName, ref);
         }
-
         this.initialized = true;
     }
 
@@ -90,6 +92,7 @@ export class MunicipalityResolver {
         }
 
         const spaceNormalized = normalized.replace(/-/g, ' ');
+
         for (const [name, ref] of this.nameIndex.entries()) {
             if (
                 normalized.includes(name) ||
@@ -98,7 +101,6 @@ export class MunicipalityResolver {
                 return ref;
             }
         }
-
         return null;
     }
 
@@ -116,13 +118,14 @@ export class MunicipalityResolver {
         ) {
             return null;
         }
-
         const key = `${lng},${lat}`;
+
         if (this.coordsCache.has(key)) {
             return this.coordsCache.get(key) ?? null;
         }
 
         const point = sql`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)`;
+
         const [row] = await this.db
             .select({
                 code: schema.municipalities.code,
@@ -147,6 +150,7 @@ export class MunicipalityResolver {
                 : null;
 
         this.setCoordsCache(key, resolved);
+
         return resolved;
     }
 
@@ -162,6 +166,7 @@ export class MunicipalityResolver {
                 this.coordsCache.delete(oldestKey);
             }
         }
+
         this.coordsCache.set(key, value);
     }
 }

@@ -160,3 +160,38 @@ export function normalizePlaceName(text: string): string {
         .replace(/\s+/g, ' ')
         .trim();
 }
+
+const SHARED_NOUN_DIRECTIONAL_RE =
+    /^(Долно|Горно|Старо|Ново|Мало|Големо)\s+и\s+(Долно|Горно|Старо|Ново|Мало|Големо)\s+(.+)$/iu;
+
+export function expandPlaceList(items: readonly string[]): string[] {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    const push = (part: string): void => {
+        const key = part.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        result.push(part);
+    };
+
+    for (const item of items) {
+        for (const rawPart of item.split(',')) {
+            const trimmed = rawPart.trim();
+            if (!trimmed) continue;
+            const directional = trimmed.match(SHARED_NOUN_DIRECTIONAL_RE);
+            if (directional) {
+                const first = directional[1] ?? '';
+                const second = directional[2] ?? '';
+                const noun = directional[3] ?? '';
+                push(`${first} ${noun}`);
+                push(`${second} ${noun}`);
+            } else {
+                for (const part of trimmed.split(/\s+и\s+/iu)) {
+                    const clean = part.trim();
+                    if (clean) push(clean);
+                }
+            }
+        }
+    }
+    return result;
+}

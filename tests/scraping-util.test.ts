@@ -31,6 +31,7 @@ import {
     decodeHtmlText,
     dropLeadingHeader,
     ensurePeriod,
+    expandPlaceList,
     formatDecimalComma,
     formatMacedonianList,
     formatPercentComma,
@@ -553,6 +554,45 @@ describe('scraping util: text', () => {
             formatMacedonianList(['Рич', 'Попчево', 'Белотино и Вељуса']),
             'Рич, Попчево, Белотино и Вељуса',
         );
+    });
+
+    it('expands comma and и place lists into individual places', () => {
+        assert.deepStrictEqual(expandPlaceList(['Рич']), ['Рич']);
+        assert.deepStrictEqual(expandPlaceList(['Рич, Попчево, Белотино']), [
+            'Рич',
+            'Попчево',
+            'Белотино',
+        ]);
+        assert.deepStrictEqual(expandPlaceList(['Рич и Попчево']), [
+            'Рич',
+            'Попчево',
+        ]);
+        assert.deepStrictEqual(
+            expandPlaceList(['Рич, Попчево, Белотино и Вељуса']),
+            ['Рич', 'Попчево', 'Белотино', 'Вељуса'],
+        );
+    });
+
+    it('expands shared-noun directional pairs', () => {
+        assert.deepStrictEqual(expandPlaceList(['Долно и Горно Средорече']), [
+            'Долно Средорече',
+            'Горно Средорече',
+        ]);
+        assert.deepStrictEqual(
+            expandPlaceList(['Белчишта, Ново и Старо Село']),
+            ['Белчишта', 'Ново Село', 'Старо Село'],
+        );
+    });
+
+    it('deduplicates expanded places case-insensitively in first-seen order', () => {
+        assert.deepStrictEqual(
+            expandPlaceList(['Рич, попчево', 'РИЧ', 'Белотино, Попчево']),
+            ['Рич', 'попчево', 'Белотино'],
+        );
+        assert.deepStrictEqual(expandPlaceList(['', ' , ', '  Рич  ']), [
+            'Рич',
+        ]);
+        assert.deepStrictEqual(expandPlaceList([]), []);
     });
 
     it('drops an unpunctuated leading header from prose', () => {

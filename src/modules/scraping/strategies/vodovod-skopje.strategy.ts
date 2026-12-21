@@ -3,7 +3,8 @@ import {
     type VodovodSkopjeFeature,
     vodovodSkopjeResponseSchema,
 } from '../../../core/validation/vodovod-skopje.js';
-import type { MunicipalityResolver } from '../resolver.js';
+import type { MunicipalityResolver } from '../municipality-resolver.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { fetchJson } from './util/fetch.js';
 import { formatEwktPoint } from './util/geo.js';
@@ -19,12 +20,19 @@ export class VodovodSkopjeStrategy
     readonly category = 'water' as const;
     readonly target = 'reports';
     readonly schedule: string;
-    private readonly resolver: MunicipalityResolver;
+    private readonly municipalityResolver: MunicipalityResolver;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string, resolver: MunicipalityResolver) {
+    constructor(
+        url: string,
+        schedule: string,
+        municipalityResolver: MunicipalityResolver,
+        placeResolver: PlaceResolver,
+    ) {
         this.url = url;
         this.schedule = schedule;
-        this.resolver = resolver;
+        this.municipalityResolver = municipalityResolver;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<VodovodSkopjeFeature[]> {
@@ -85,19 +93,28 @@ export class VodovodSkopjeStrategy
                     urgency: a.itnostString?.trim() || null,
                 });
 
-                const geomWkt = geometry
+                let geomWkt = geometry
                     ? formatEwktPoint(geometry.x, geometry.y)
                     : null;
 
                 const code =
-                    this.resolver.resolveText(rawMunicipality)?.code ??
-                    this.resolver.resolveText(municipality)?.code ??
+                    this.municipalityResolver.resolveText(rawMunicipality)
+                        ?.code ??
+                    this.municipalityResolver.resolveText(municipality)?.code ??
                     (geometry
-                        ? await this.resolver
+                        ? await this.municipalityResolver
                               .resolveCoords(geometry.x, geometry.y)
                               .then((result) => result?.code ?? null)
                         : null);
-
+                if (!geomWkt) {
+                    const placeRef = this.placeResolver.resolve(
+                        code,
+                        locationLabel,
+                    );
+                    geomWkt = placeRef
+                        ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                        : null;
+                }
                 return {
                     externalId: this.buildExternalId(a.idINT),
                     source: this.source,

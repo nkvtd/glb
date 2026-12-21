@@ -6,8 +6,10 @@ import {
     type VodovodPrilepItem,
     vodovodPrilepResponseSchema,
 } from '../../../core/validation/vodovod-prilep.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
+import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
 import { decodeHtmlText, ensurePeriod } from './util/text.js';
 import {
@@ -38,10 +40,12 @@ export class VodovodPrilepStrategy
     readonly category = 'water' as const;
     readonly target = 'reports';
     readonly schedule: string;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string) {
+    constructor(url: string, schedule: string, placeResolver: PlaceResolver) {
         this.url = url;
         this.schedule = schedule;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<VodovodPrilepItem[]> {
@@ -107,6 +111,7 @@ export class VodovodPrilepStrategy
                     description: this.formatSupplyDescription(supplySummary),
                     municipalityCode: PRILEP_MUNICIPALITY_CODE,
                     locationLabel: 'Прилеп',
+                    geom: null,
                     status,
                     observedAt: now,
                     startsAt: dayBounds.startsAt,
@@ -163,6 +168,10 @@ export class VodovodPrilepStrategy
 
                     const locationLabel = this.formatLocationLabel(street);
 
+                    const placeRef = this.placeResolver.resolve(
+                        PRILEP_MUNICIPALITY_CODE,
+                        locationLabel,
+                    );
                     results.push({
                         externalId: this.buildExternalId(
                             post.id,
@@ -178,6 +187,9 @@ export class VodovodPrilepStrategy
                         ),
                         municipalityCode: PRILEP_MUNICIPALITY_CODE,
                         locationLabel,
+                        geom: placeRef
+                            ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                            : null,
                         status: outageStatus,
                         observedAt: now,
                         startsAt: outageBounds.startsAt,
@@ -218,6 +230,10 @@ export class VodovodPrilepStrategy
                     bodyText,
                 );
                 const locationLabel = this.formatLocationLabel(extractedLoc);
+                const placeRef = this.placeResolver.resolve(
+                    PRILEP_MUNICIPALITY_CODE,
+                    locationLabel,
+                );
                 const status = deriveLifecycleStatus(
                     now,
                     dayBounds.startsAt,
@@ -232,6 +248,9 @@ export class VodovodPrilepStrategy
                     description: this.formatNoticeDescription(bodyText),
                     municipalityCode: PRILEP_MUNICIPALITY_CODE,
                     locationLabel,
+                    geom: placeRef
+                        ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                        : null,
                     status,
                     observedAt: now,
                     startsAt: dayBounds.startsAt,
@@ -435,7 +454,6 @@ export class VodovodPrilepStrategy
         const match =
             title.match(INLINE_LOCATION_RE) ?? body.match(INLINE_LOCATION_RE);
         if (!match?.[1]) return null;
-
         return match[1]
             .replace(/["„“”]/g, '')
             .replace(/\.(?=\p{Lu})/gu, '. ')

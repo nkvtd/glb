@@ -3,11 +3,14 @@ import {
     type OpstinaOhridItem,
     opstinaOhridResponseSchema,
 } from '../../../core/validation/opstina-ohrid.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
+import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
 import {
     decodeHtmlText,
+    expandPlaceList,
     formatSummarySentences,
     splitSentences,
     toTitleCase,
@@ -74,10 +77,12 @@ export class OpstinaOhridStrategy
     readonly url: string;
     readonly target = 'reports';
     readonly schedule: string;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string) {
+    constructor(url: string, schedule: string, placeResolver: PlaceResolver) {
         this.url = url;
         this.schedule = schedule;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<OpstinaOhridItem[]> {
@@ -102,36 +107,46 @@ export class OpstinaOhridStrategy
 
             const category = this.classifyPost(title, body);
             if (!category) continue;
-
-            const location =
+            const locations =
                 category === 'road'
-                    ? this.extractRoadLocation(title, body)
-                    : this.extractLocation(title);
-
-            results.push({
-                externalId: hashExternalId(post.id),
-                source: this.source,
-                category,
-                title: this.formatTitle(category, title, body, location),
-                description: formatSummarySentences(
-                    splitSentences(body || title),
-                ),
-                municipalityCode: OHRID_MUNICIPALITY_CODE,
-                locationLabel: this.formatLocationLabel(location),
-                ...(category === 'road'
-                    ? this.parseRoadWindow(title, body, publishDate, now)
-                    : this.parseWaterWindow(title, body, publishDate, now)),
-                observedAt: now,
-                rawPayload: {
-                    postId: post.id,
-                    date: post.date.trim(),
-                    dateGmt: post.date_gmt.trim(),
-                    link: post.link.trim(),
-                    title,
-                },
-            });
+                    ? [this.extractRoadLocation(title, body)]
+                    : expandPlaceList([this.extractLocation(title)]);
+            for (const location of locations) {
+                const locationLabel = this.formatLocationLabel(location);
+                const placeRef = this.placeResolver.resolve(
+                    OHRID_MUNICIPALITY_CODE,
+                    locationLabel,
+                );
+                results.push({
+                    externalId:
+                        locations.length === 1
+                            ? hashExternalId(post.id)
+                            : hashExternalId(post.id, location.toLowerCase()),
+                    source: this.source,
+                    category,
+                    title: this.formatTitle(category, title, body, location),
+                    description: formatSummarySentences(
+                        splitSentences(body || title),
+                    ),
+                    municipalityCode: OHRID_MUNICIPALITY_CODE,
+                    locationLabel,
+                    geom: placeRef
+                        ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                        : null,
+                    ...(category === 'road'
+                        ? this.parseRoadWindow(title, body, publishDate, now)
+                        : this.parseWaterWindow(title, body, publishDate, now)),
+                    observedAt: now,
+                    rawPayload: {
+                        postId: post.id,
+                        date: post.date.trim(),
+                        dateGmt: post.date_gmt.trim(),
+                        link: post.link.trim(),
+                        title,
+                    },
+                });
+            }
         }
-
         return results;
     }
 

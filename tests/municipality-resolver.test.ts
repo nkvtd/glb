@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MunicipalityResolver } from '../src/modules/scraping/resolver.js';
+import { MunicipalityResolver } from '../src/modules/scraping/municipality-resolver.js';
 import { createResolverDb, type ResolverRow } from './util/fakes.js';
 
 const rows: ResolverRow[] = [

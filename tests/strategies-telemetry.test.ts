@@ -17,8 +17,8 @@ import { WorldFiresStrategy } from '../src/modules/scraping/strategies/worldfire
 import { at, present } from './util/assertions.js';
 import { withFrozenClock } from './util/clock.js';
 import {
-    createFakeResolver,
-    createStandardFakeResolver,
+    createFakeMunicipalityResolver,
+    createStandardFakeMunicipalityResolver,
 } from './util/fakes.js';
 import {
     emptyResponse,
@@ -36,7 +36,7 @@ import {
     worldFiresHotspot,
 } from './util/fixtures.js';
 
-const resolver = createStandardFakeResolver();
+const resolver = createStandardFakeMunicipalityResolver();
 
 // Wall-clock-dependent strategies are frozen at a fixed mid-day instant so
 // window boundaries never drift with the real clock.
@@ -65,7 +65,7 @@ describe('MoeppStrategy', () => {
                     const result = await new MoeppStrategy(
                         'https://moepp.test/api',
                         '* * * * *',
-                        createFakeResolver(),
+                        createFakeMunicipalityResolver(),
                     ).fetch();
                     assert.equal(result.stations.length, 1);
                     assert.equal(result.measurements.length, 1);
@@ -102,7 +102,7 @@ describe('MoeppStrategy', () => {
                             await new MoeppStrategy(
                                 'https://moepp.test/api',
                                 '* * * * *',
-                                createFakeResolver(),
+                                createFakeMunicipalityResolver(),
                             ).fetch();
                         },
                     );
@@ -124,7 +124,7 @@ describe('MoeppStrategy', () => {
                         new MoeppStrategy(
                             'https://moepp.test/api',
                             '* * * * *',
-                            createFakeResolver(),
+                            createFakeMunicipalityResolver(),
                         ).fetch(),
                         /Fetch failed with status code 500: station error/,
                     );
@@ -143,7 +143,7 @@ describe('MoeppStrategy', () => {
                         new MoeppStrategy(
                             'https://moepp.test/api',
                             '* * * * *',
-                            createFakeResolver(),
+                            createFakeMunicipalityResolver(),
                         ).fetch(),
                         /Fetch failed with status code 500: measurement error/,
                     );
@@ -359,7 +359,7 @@ describe('MoeppStrategy', () => {
             const fallbackStrategy = new MoeppStrategy(
                 'http://moepp.test',
                 '*/30 * * * *',
-                createFakeResolver({
+                createFakeMunicipalityResolver({
                     coords: null,
                     text: (text) => {
                         resolutionCalls.push(text ?? '');
@@ -676,7 +676,7 @@ describe('SensorCommunityStrategy', () => {
             const unmapped = new SensorCommunityStrategy(
                 'http://sensor.test',
                 '*/15 * * * *',
-                createFakeResolver({ coords: null }),
+                createFakeMunicipalityResolver({ coords: null }),
             );
             assert.deepEqual(await unmapped.parse([makePacket(60)]), []);
         });
@@ -1069,7 +1069,7 @@ describe('UhmrObservationsStrategy', () => {
                 lng: number | null | undefined;
                 lat: number | null | undefined;
             }> = [];
-            const coordsAware = createFakeResolver({
+            const coordsAware = createFakeMunicipalityResolver({
                 coords: async (lng, lat) => {
                     coordsCalls.push({ lng, lat });
                     if (lng === 20.6958 && lat === 41.5372) {
@@ -1106,7 +1106,7 @@ describe('UhmrObservationsStrategy', () => {
             const textLosing = new UhmrObservationsStrategy(
                 'http://uhmr.test',
                 '*/30 * * * *',
-                createFakeResolver({
+                createFakeMunicipalityResolver({
                     text: () => ({
                         code: 'MK9999900',
                         nameMk: 'Непознато',
@@ -1132,7 +1132,7 @@ describe('UhmrObservationsStrategy', () => {
             const mapStrategy = new UhmrObservationsStrategy(
                 'http://uhmr.test',
                 '*/30 * * * *',
-                createFakeResolver({}),
+                createFakeMunicipalityResolver({}),
             );
             const rashce = await mapStrategy.parse(
                 boundaryPage(
@@ -1158,7 +1158,7 @@ describe('UhmrObservationsStrategy', () => {
             const precedence = new UhmrObservationsStrategy(
                 'http://uhmr.test',
                 '*/30 * * * *',
-                createFakeResolver({
+                createFakeMunicipalityResolver({
                     text: () => ({
                         code: 'MK0060900',
                         nameMk: 'Тетово',
@@ -1246,7 +1246,7 @@ describe('UhmrObservationsStrategy', () => {
             const wrongCity = new UhmrObservationsStrategy(
                 'http://uhmr.test',
                 '*/30 * * * *',
-                createFakeResolver({
+                createFakeMunicipalityResolver({
                     text: () => ({
                         code: 'MK0060900',
                         nameMk: 'Тетово',
@@ -1580,7 +1580,7 @@ describe('EmscStrategy', () => {
                 const windowStrategy = new EmscStrategy(
                     'https://emsc.test/query?limit=10&format=json',
                     '* * * * *',
-                    createFakeResolver(),
+                    createFakeMunicipalityResolver(),
                 );
                 const urls: string[] = [];
                 await withFetch(
@@ -2001,7 +2001,7 @@ describe('WorldFiresStrategy', () => {
                 const outsideResolver = new WorldFiresStrategy(
                     'https://worldfires.test/api/v1/hotspots',
                     '*/15 * * * *',
-                    createFakeResolver({ coords: null }),
+                    createFakeMunicipalityResolver({ coords: null }),
                 );
                 assert.deepEqual(
                     await outsideResolver.parse([
@@ -2853,7 +2853,7 @@ describe('IodaReportsStrategy', () => {
             regionCode: 'MK006',
         },
     };
-    const resolver = createFakeResolver({
+    const resolver = createFakeMunicipalityResolver({
         text: (text) => (text ? (names[text] ?? null) : null),
     });
     const makeRegion = (

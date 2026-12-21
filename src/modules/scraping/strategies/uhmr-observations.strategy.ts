@@ -2,7 +2,7 @@ import type {
     UhmrObservationAlert,
     UhmrObservationsReportInsert,
 } from '../../../core/types/uhmr-observations.js';
-import type { MunicipalityResolver } from '../resolver.js';
+import type { MunicipalityResolver } from '../municipality-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_USER_AGENT, fetchText } from './util/fetch.js';
 import { formatEwktPoint } from './util/geo.js';
@@ -132,12 +132,16 @@ export class UhmrObservationsStrategy
     readonly target = 'reports';
     readonly schedule: string;
     readonly stateFeed = true;
-    private readonly resolver: MunicipalityResolver;
+    private readonly municipalityResolver: MunicipalityResolver;
 
-    constructor(url: string, schedule: string, resolver: MunicipalityResolver) {
+    constructor(
+        url: string,
+        schedule: string,
+        municipalityResolver: MunicipalityResolver,
+    ) {
         this.url = url;
         this.schedule = schedule;
-        this.resolver = resolver;
+        this.municipalityResolver = municipalityResolver;
     }
 
     async fetch(): Promise<string> {
@@ -229,14 +233,14 @@ export class UhmrObservationsStrategy
                 const municipalityCode =
                     (coordinates
                         ? (
-                              await this.resolver.resolveCoords(
+                              await this.municipalityResolver.resolveCoords(
                                   coordinates.lng,
                                   coordinates.lat,
                               )
                           )?.code
                         : null) ??
                     STATION_MUNICIPALITY_OVERRIDES_MK[station] ??
-                    this.resolver.resolveText(station)?.code ??
+                    this.municipalityResolver.resolveText(station)?.code ??
                     null;
 
                 reports.push(

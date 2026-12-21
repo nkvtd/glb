@@ -6,7 +6,7 @@ import {
     type SensorCommunityItem,
     sensorCommunityResponseSchema,
 } from '../../../core/validation/sensor-community.js';
-import type { MunicipalityResolver } from '../resolver.js';
+import type { MunicipalityResolver } from '../municipality-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import {
     getAirQualityAdjective,
@@ -40,12 +40,16 @@ export class SensorCommunityStrategy
     readonly target = 'reports';
     readonly schedule: string;
     readonly stateFeed = true;
-    private readonly resolver: MunicipalityResolver;
+    private readonly municipalityResolver: MunicipalityResolver;
 
-    constructor(url: string, schedule: string, resolver: MunicipalityResolver) {
+    constructor(
+        url: string,
+        schedule: string,
+        municipalityResolver: MunicipalityResolver,
+    ) {
         this.url = url;
         this.schedule = schedule;
-        this.resolver = resolver;
+        this.municipalityResolver = municipalityResolver;
     }
 
     async fetch(): Promise<SensorCommunityItem[]> {
@@ -170,11 +174,11 @@ export class SensorCommunityStrategy
                     : mean(acc.pm25Values);
 
             if (pm10 === null && pm25 === null) continue;
-
-            const municipalityData = await this.resolver.resolveCoords(
-                acc.longitude,
-                acc.latitude,
-            );
+            const municipalityData =
+                await this.municipalityResolver.resolveCoords(
+                    acc.longitude,
+                    acc.latitude,
+                );
 
             const municipalityCode = municipalityData?.code ?? null;
 

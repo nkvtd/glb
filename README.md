@@ -55,7 +55,7 @@
   - [Prerequisites](#prerequisites)
   - [1. Clone \& Install](#1-clone--install)
   - [2. Configure Environment Variables](#2-configure-environment-variables)
-  - [3. Build, Migrate \& Seed GIS Boundaries](#3-build-migrate--seed-gis-boundaries)
+  - [3. Build, Migrate \& Seed GIS Data](#3-build-migrate--seed-gis-data)
   - [4. Run in Development Mode](#4-run-in-development-mode)
   - [Available Scripts](#available-scripts)
 - [Production Deployment](#production-deployment)
@@ -73,7 +73,7 @@ Public infrastructure data in Macedonia—power outages, water supply defects, a
 **glb** solves this by acting as an automated civic carrier pigeon.
 
 It operates as two strictly separated processes sharing a single PostgreSQL + PostGIS database:
-1. **A Write-Only Background Worker (`src/worker.ts`)** that runs scheduled scraping strategies, normalizes raw upstream payloads into clean Macedonian prose, resolves locations against official municipal boundaries, reconciles event lifecycles, and dispatches real-time alerts to Discord.
+1. **A Write-Only Background Worker (`src/worker.ts`)** that runs scheduled scraping strategies, normalizes raw upstream payloads into clean Macedonian prose, fans out multi-village/multi-street notices into individual reports, resolves locations against official municipal boundaries and an OpenStreetMap place gazetteer, reconciles event lifecycles, and dispatches real-time alerts to Discord.
 2. **A Read-Only HTTP Server (`src/server.ts`)** powered by **Hono** that serves validated, cursor-paginated, and spatially indexed data at **[https://glb.nkvtd.com/api](https://glb.nkvtd.com/api/reports)**.
 
 > **Companion Web Dashboard (`glb::watch`):** An interactive, real-time map, local GPS radar, and searchable incident registry powered by this API is live at **[https://glb.nkvtd.com](https://glb.nkvtd.com)**
@@ -83,9 +83,10 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
 ## Key Features
 
 - **Strategy-Driven Scraping Engine:** Each upstream provider is encapsulated in a strongly typed `ScrapingStrategy` validated at runtime with **Zod** and scheduled via **Croner**.
-- **Hybrid PostGIS Spatial Resolution:** Maps both exact WGS 84 coordinates (`ST_Covers`) and raw Macedonian/English settlement strings (`MunicipalityResolver`) to official administrative `PCODEX` identifiers.
+- **Two-Layer PostGIS Spatial Resolution:** `MunicipalityResolver` maps exact WGS 84 coordinates (`ST_Covers`) and Macedonian/English strings to official administrative `PCODEX` identifiers, while its sibling `PlaceResolver` forward-geocodes text-only reports to point coordinates against a municipality-scoped OpenStreetMap gazetteer (`places`), leaving municipality-wide notices unpinned for polygon fallback.
+- **Granular Multi-Place Fan-Out:** Notices affecting multiple villages or streets are expanded into one report per place so each affected location gets its own label, point geometry, and independent alert lifecycle.
 - **Automated Lifecycle Reconciliation:** A 15-minute background reconciler automatically transitions records between `scheduled`, `ongoing`, `ended`, `omitted`, and `unknown` states—handling open-ended state-feed superseding and stale upstream feeds without manual intervention.
-- **Single-Alert Relay (`glb::relay`):** Pushes color-coded embeds to Webhook channels (Discord, etc) in rate-limited batches when incidents become `ongoing`, tracking active locations so consecutive hourly updates never spam the channel.
+- **Single-Alert Relay (`glb::relay`):** Pushes color-coded embeds to Webhook channels (Discord, etc.) in rate-limited batches when incidents become `ongoing`, tracking active locations so consecutive hourly updates never spam the channel.
 - **Keyset Cursor Pagination:** Deterministic tuple-based cursor pagination (`(sortExpr, id)`) across all collection endpoints with zero offset performance degradation.
 - **Hardened Read-Only API:** Built-in IP rate limiting (`60 req/min` aware of Cloudflare Tunnel headers), strict request/response DTO validation, security headers, and structured **Winston** rotating logs.
 
@@ -117,16 +118,16 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
 │        EMSC          •   Vodovod Kumanovo         •   Vodovod Prilep      │
 │        NBRM          •   WorldFires (VIIRS)       •   IODA                │
 │        Opština Veles •   Opština Debrca           •   Opština Ilinden     │
-│        Opština Ohrid •   Opština Strumica          •   UHMR (Weather)     │
-│        Opština Krivogaštani                                               │
-│        Opština Gevgelija                                                  │
+│        Opština Ohrid •   Opština Strumica         •   UHMR (Weather)      │
+│        Opština Krivogaštani • Opština Gevgelija                           │
 └───────────────────────────────────────────────────────────────────────────┘
                                    │  Scheduled Cron Jobs
                                    ▼
 ┌───────────────────────────────────────────────────────────────────────────┐
 │  Background Worker (src/worker.ts)                                        │
-│  • Zod Upstream Validation & Macedonian Prose Formatting                  │
+│  • Zod Upstream Validation, Multi-Place Fan-Out & Macedonian Prose        │
 │  • MunicipalityResolver (PostGIS ST_Covers + Text Cascade)                │
+│  • PlaceResolver (Municipality-Scoped OSM Settlement/Neighborhood/Street) │
 │  • Transactional Upsert, Deduplication & 15-min Lifecycle Reconciler      │
 │  • AlertDispatcher -> Webhook Channels (glb::relay)                       │
 └───────────────────────────────────────────────────────────────────────────┘
@@ -134,16 +135,16 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
                                    ▼
 ┌───────────────────────────────────────────────────────────────────────────┐
 │  PostgreSQL 18 + PostGIS 3.6                                              │
-│  • Tables: municipalities, reports (spatial), events (national)           │
+│  • Tables: municipalities, places, reports (spatial), events (national)   │
 │  • GiST Spatial Indexes (SRID 4326) & Composite B-Tree Indexes            │
 └───────────────────────────────────────────────────────────────────────────┘
                                    │  Read-Only Queries & DTO Mapping
                                    ▼
 ┌───────────────────────────────────────────────────────────────────────────┐
-│  Hono REST API Server (src/server.ts)                               	  	│
+│  Hono REST API Server (src/server.ts)                                     │
 │  • Rate Limiting, CORS, Secure Headers & Request ID Correlation           │
-│  • Endpoints: /api/reports, /api/events, /api/municipalities         	    │
-│  • Live API: [https://glb.nkvtd.com/api](https://glb.nkvtd.com/api)       │
+│  • Endpoints: /api/reports, /api/events, /api/municipalities              │
+│  • Live API: https://glb.nkvtd.com/api                                    │
 │  • Live Dashboard (glb::watch): https://glb.nkvtd.com                     │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -152,27 +153,27 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
 
 ## Data Sources & Scrapers
 
-The worker currently runs several active scraping strategies on their respective cron schedules, alongside the 15-minute status reconciler:
+The worker currently runs 21 active scraping strategies on their respective cron schedules, alongside the 15-minute status reconciler:
 
 | Source ID | Category | Target | Schedule | Upstream Provider | Resolution & Behavior |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `evn` | `power` | `reports` | `*/30 * * * *` | **EVN Elektrodistribucija** | Hashes distribution center, interruption type, place, address, timeframe, and voltage level into a deterministic 32-character SHA-256 `externalId`. Formats affected streets into natural Macedonian prose and resolves municipalities via text cascade. |
-| `vodovod-skopje` | `water` | `reports` | `*/30 * * * *` | **JP Vodovod i Kanalizacija – Skopje** | Queries the ArcGIS MapServer for active and recent water/sewage interventions. Extracts `POINT(lng lat)` geometries, formats urgency and street details into prose, and resolves municipalities via text cascade with a PostGIS point-in-polygon fallback. |
+| `evn` | `power` | `reports` | `*/30 * * * *` | **EVN Elektrodistribucija** | Hashes distribution center, interruption type, place, address, timeframe, and voltage level into a deterministic 32-character SHA-256 `externalId`. Resolves municipalities via `MunicipalityResolver`. When `nasMesto` is municipality-only, extracts prefixed streets, neighborhoods, and villages from `adresa` and fans out multi-place outages into one row per place, geocoding each row through `PlaceResolver`. |
+| `vodovod-skopje` | `water` | `reports` | `*/30 * * * *` | **JP Vodovod i Kanalizacija – Skopje** | Queries the ArcGIS MapServer for active and recent water/sewage interventions. Extracts `POINT(lng lat)` geometries (falling back to `PlaceResolver` when upstream geometry is absent), formats urgency and street details into prose, and resolves municipalities via text cascade with a PostGIS point-in-polygon fallback. |
 | `moepp` | `air_quality` | `reports` | `*/30 * * * *` | **Ministry of Environment (MOEPP)** | Fetches monitoring stations and hourly pollutant concentrations (`PM10`, `PM2.5`, `NO₂`, `O₃`, `SO₂`, `CO`). Resolves municipalities via PostGIS point-in-polygon (`ST_Covers`) with text fallback. Marks poor air quality (`index 04–06`) as `ongoing` (triggering a single alert per smog episode) and normal readings as `omitted` (stored for API querying without alert spam). |
 | `amsm-fuel` | `fuel_price` | `events` | `0 */2 * * *` | **AMSM (Auto Moto Association)** | Fetches retail fuel prices (`ЕУРОСУПЕР БС-95`, `ЕУРОСУПЕР БС-98`, `ЕУРОДИЗЕЛ`) in MKD and EUR. Hashes the active price decision so new events and alerts are only dispatched when retail prices change, automatically superseding the previous price record. |
 | `meteoalarm` | `weather` | `reports` | `*/15 * * * *` | **Meteoalarm (EUMETNET / UHMR)** | Scrapes official CAP weather warnings. Sanitizes text encodings, maps awareness types and severity levels into Macedonian prose, and fans out regional alerts (`NUTS3`) across all member municipalities via `resolveRegion()`. Hashes event type, severity, onset, expiry, and municipality into a deterministic 32-character SHA-256 `externalId` so re-pushed warnings (rotating CAP `identifier`/`uuid`/`sent`) dedupe instead of spamming duplicate reports. |
 | `uhmr-observations` | `weather` | `reports` | `*/30 * * * *` | **UHMR (Хидрометеоролошки завод)** | Parses the official station-observation HTML table (~69 stations, three latest hourly readings at a fixed UTC+1 with no DST) into one open-ended state-feed report per station, keyed by the newest usable observation (falling back to earlier hourly rows when UHMR pre-publishes empty rows) and deduplicated by a station/day/time hash. Resolves each station through its official AMS coordinates (exact station pin in `coordinates`, municipality via `ST_Covers`), falling back to a small mk.wikipedia-verified override table before the fuzzy text cascade for stations missing from UHMR's 2018 coordinate file. Threshold readings — strong wind (≥ 14 m/s), heavy rain (≥ 10 mm), extreme heat (≥ 35 °C) or cold (≤ −15 °C), snow cover (≥ 20 cm) — become `ongoing` (one alert per episode); normal readings are stored as `omitted`. |
 | `sensor-community` | `air_quality` | `reports` | `*/15 * * * *` | **Sensor.Community (airRohr)** | Aggregates private air quality and weather sensors (`PM10`, `PM2.5`, temperature, humidity, pressure) per municipality. Applies a 4-stage sanitization pipeline (filtering indoor nodes, dead fans, and fog condensation spikes) and computes a 20% trimmed mean. |
 | `emsc-csem` | `earthquake` | `reports` | `*/10 * * * *` | **EMSC-CSEM (FDSNWS)** | Queries recent earthquakes in a bounding box around Macedonia and resolves epicentres via PostGIS `ST_Covers`. Domestic quakes are kept at `M ≥ 2.0`; cross-border quakes only at `M ≥ 3.0`, stored without a municipality but with a spatial point so radius queries include felt border events. Quakes up to one hour old insert as `ongoing` for alerting and auto-end on the next reconciler tick. |
-| `vodovod-kumanovo` | `water` | `reports` | `*/30 * * * *` | **JP Vodovod – Kumanovo** | Scrapes daily water network defect and intervention lists via the WordPress REST API. Extracts individual street/settlement items, hashes post ID and normalized item text into a deterministic 32-character SHA-256 `externalId`, and maps `Europe/Skopje` daily bounds into `reports`. |
-| `vodovod-prilep` | `water` | `reports` | `*/30 * * * *` | **JKP Vodovod i Kanalizacija – Prilep** | Scrapes daily water supply bulletins and emergency notices via the WordPress REST API. Stores the daily municipal supply summary (`omitted` when normal, `ongoing` when disrupted) and emits per-street outage reports with their scheduled `Europe/Skopje` time window (e.g., `08:00–14:00`). |
-| `opstina-veles` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Велес** | Scrapes the municipal WordPress feed (category 42), classifying mixed water and road notices via keyword gates (EVN-style power posts are left to the `evn` source) while skipping administrative noise (tenders, urban planning, pest control). Parses `Europe/Skopje` event windows (single-day, multi-day — including `па (се) до` joins — and date-only ranges), extracts street/village/landmark locations (`ул.`, `село`, `селата`, `Св.` names, `Name1 и Name2` lists), and skips water lab/testing reports. Pins `municipalityCode = 'MK0010100'`. |
-| `opstina-debrca` | `water` | `reports` | `*/30 * * * *` | **Општина Дебрца** | Scrapes the municipal WordPress feed (category 50), filtering turbidity/do-not-drink warnings, pump/pipe defect outages, and water-safe lab verdicts out of waste-collection, fire-appeal, and PR/governance noise. Parses explicit body date periods and single-day `Europe/Skopje` windows, extracts village lists (`населени места …`, `за селата …`, `с.<Name>` sequences) into clean labels ending in `, Дебрца`, strips Outlook HTML signatures and PDF attachment lists. Pins `municipalityCode = 'MK0030400'`. |
-| `opstina-ilinden` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Илинден** | Scrapes the municipal WordPress feed (category 12), classifying notices by their title only (water outages versus street/asphalt works) and skipping budget consultations, GIS announcements, tenders, subsidies, spraying schedules, and ceremonial posts. Parses body event windows in `Europe/Skopje` (single-day with optional time range, multi-day `почнувајќи од … во наредните денови <weekdays>`) and age-gates undated notices at 3 days (water) / 7 days (road). Extracts `н.м.<Name>` and `населените места …` settlement lists into `<Subject>: <location>` titles. Pins `municipalityCode = 'MK0080700'`. |
-| `opstina-ohrid` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Охрид** | Polls the municipal WordPress feed (category 10) and classifies mixed water and road notices. Water bans require a `ЗАБРАНА ЗА КОРИСТЕЊЕ … ВОДА` title and a `ВОДАТА НЕ Е ЗА ПИЕЊЕ` body, so lake-quality news is skipped; road notices are closures, temporary regimes, bans, asphalt works, and body-only `патниот правец` advisories, while car-free days, shuttle transport, courtyard works, and garage-enforcement posts are rejected. Parses `Europe/Skopje` road windows (multi-day, single-day with an hour range or start time, open-ended works, publish-date fallback) and extracts quoted streets into `улица „…“`, `ВО`/dash location tails, and labels ending in `, Охрид`. Age-gates open-ended water bans at 14 days and undated road notices at 7 days. Pins `municipalityCode = 'MK0031000'`. |
-| `opstina-krivogastani` | `water` | `reports` | `*/30 * * * *` | **Општина Кривогаштани** | Polls the municipal WordPress feed (category 12, Соопштенија) and drops electricity notices before any water matching, since they share the `прекин` / time-window vocabulary. Keeps only one operative class — drinking-water bans, supply outages, and all-clear lab verdicts — with no generic fallback subject, so PR, public calls, PDF-only bodies, and advisories fall out without a noise blacklist. Bans never take a body date and stay open-ended until the 14-day TTL; undated outages age at 3 days while dated `Europe/Skopje` windows derive `scheduled`/`ongoing`/`ended`. Extracts `во населено место` / `с.` settlements and `населени места …` lists into labels ending in `, Кривогаштани` (or bare `Кривогаштани`), and pins `municipalityCode = 'MK0050400'`. |
-| `opstina-gevgelija` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Гевгелија** | Polls the unfiltered latest-posts feed because the site has no category; drops electricity-titled notices, then classifies ban-dominant water (ban → all-clear → outage) before road notices. Bans never take a body date and stay open-ended for 14 days; outages age at 3 days; the two road date forms this site publishes are `во периодот од <D> до <D> <month> <year> година` (full days) and `на <D> <month>, од HH:MM до HH:MM часот` (year from the publish date), with several windows spanning from the earliest start to the latest end; undated roads age at 7 days. Extracts the title village list (`во Негорци, Конско и Смрдлива Вода`), fountain/mains mentions, or the regional-road name into labels ending in `, Гевгелија`, and pins `municipalityCode = 'MK0040500'`. |
-| `opstina-strumica` | `water` | `reports` | `*/30 * * * *` | **Општина Струмица** | Polls the municipal WordPress feed with a `search=вода` query (the site has no dedicated water category), keeping fountain and village drinking-water bans, supply outages, and all-clear lab verdicts out of PR, project, and waste-disposal noise. Classifies ban-dominantly — a post reads as an all-clear only with an explicit ban-lift phrase (`укинува…забрана`, `можат непречено`, or a retired past-tense ban reference such as `Забраната важеше…`); all-clears are stored silently as `omitted`. Extracts village lists (`Рич, Попчево, Белотино и Вељуса`), named fountains (`чесма „Огледало“`), and landmarks (`Стадионот`) into labels ending in `, Струмица`, and pairs each open-ended warning with a newer same-location all-clear so lifted bans close cleanly (`ended` at the all-clear's publish date) instead of flapping; age-gates open-ended bans at 14 days and supply outages at 3 days. Pins `municipalityCode = 'MK0041000'`. |
+| `vodovod-kumanovo` | `water` | `reports` | `*/30 * * * *` | **JP Vodovod – Kumanovo** | Scrapes daily water network defect and intervention lists via the WordPress REST API. Extracts individual street/settlement items, splits multi-location items joined with `и` + location prefix into per-location rows, resolves point coordinates via `PlaceResolver`, and maps `Europe/Skopje` daily bounds into `reports`. |
+| `vodovod-prilep` | `water` | `reports` | `*/30 * * * *` | **JKP Vodovod i Kanalizacija – Prilep** | Scrapes daily water supply bulletins and emergency notices via the WordPress REST API. Stores the daily municipal supply summary (`omitted` when normal, `ongoing` when disrupted) and emits per-street outage reports with their scheduled `Europe/Skopje` time window (e.g., `08:00–14:00`) and `PlaceResolver` coordinates. |
+| `opstina-veles` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Велес** | Scrapes the municipal WordPress feed (category 42), classifying mixed water and road notices via keyword gates (EVN-style power posts are left to the `evn` source) while skipping administrative noise and water lab reports. Parses `Europe/Skopje` event windows, fans out multi-village lists into one row per village (keeping streets/landmarks single), geocodes via `PlaceResolver`, and pins `municipalityCode = 'MK0010100'`. |
+| `opstina-debrca` | `water` | `reports` | `*/30 * * * *` | **Општина Дебрца** | Scrapes the municipal WordPress feed (category 50), filtering turbidity/do-not-drink warnings, pump/pipe defect outages, and water-safe lab verdicts out of PR/governance noise. Parses explicit body date periods and single-day `Europe/Skopje` windows, expands village lists (including shared-noun directional pairs) into one geocoded row per village via `PlaceResolver`, strips Outlook signatures/PDF attachments, and pins `municipalityCode = 'MK0030400'`. |
+| `opstina-ilinden` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Илинден** | Scrapes the municipal WordPress feed (category 12), classifying notices by title (water outages vs. street/asphalt works) while skipping administrative noise. Parses body event windows in `Europe/Skopje`, age-gates undated notices at 3 days (water) / 7 days (road), fans out multi-settlement lists into one geocoded row per settlement via `PlaceResolver`, and pins `municipalityCode = 'MK0080700'`. |
+| `opstina-ohrid` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Охрид** | Polls the municipal WordPress feed (category 10) and classifies mixed drinking-water bans and road notices. Parses `Europe/Skopje` road windows, extracts quoted streets (`улица „…“`) and village targets, fans out multi-village water bans into one geocoded row per village via `PlaceResolver`, age-gates open-ended water bans at 14 days and undated road notices at 7 days, and pins `municipalityCode = 'MK0031000'`. |
+| `opstina-krivogastani` | `water` | `reports` | `*/30 * * * *` | **Општина Кривогаштани** | Polls the municipal WordPress feed (category 12, Соопштенија), drops electricity notices, and classifies drinking-water bans, supply outages, and all-clear lab verdicts. Bans stay open-ended for 14 days; outages parse dated `Europe/Skopje` windows or age at 3 days. Fans out settlement lists into one geocoded row per settlement via `PlaceResolver` and pins `municipalityCode = 'MK0050400'`. |
+| `opstina-gevgelija` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Гевгелија** | Polls the unfiltered latest-posts feed, drops electricity-titled notices, and classifies ban-dominant water notices before road notices. Parses multi-day and per-day road windows, fans out multi-settlement water lists into one geocoded row per settlement via `PlaceResolver`, and pins `municipalityCode = 'MK0040500'`. |
+| `opstina-strumica` | `water` | `reports` | `*/30 * * * *` | **Општина Струмица** | Polls the municipal WordPress feed with `search=вода`, keeping fountain and village drinking-water bans, supply outages, and all-clear lab verdicts out of PR/waste noise. Fans out multi-village notices into one geocoded row per village via `PlaceResolver` so batch-local anti-flapping supports accurate per-village closures (including partial lifts), age-gates open-ended bans at 14 days and outages at 3 days, and pins `municipalityCode = 'MK0041000'`. |
 | `nbrm-rates` | `currency_exchange` | `events` | `5 0 * * *` | **National Bank (NBRM)** | Fetches the current daily exchange-rate list, keeps one event for the active list, and retains the rates and application dates in its raw payload. |
 | `worldfires-hotspots` | `wildfire` | `reports` | `*/15 * * * *` | **WorldFires (NASA FIRMS VIIRS)** | Clusters 375 m VIIRS thermal anomalies within ~1.5 km and 6 hours into fire incidents, resolving municipalities via PostGIS `ST_Covers` (keeping cross-border passes at `FRP ≥ 10 MW`). Tracks chronological satellite passes so intensifying fires emit tier-escalated alerts and auto-close superseded tiers without duplicate steady-fire spam. |
 | `ioda` | `internet` | `events` | `*/10 * * * *` | **IODA (Georgia Tech)** | Tracks national internet health from 24-hour `bgp` and `ping-slash24` raw signals for the country and 15 domestic ISPs, aggregating multi-ASN operators. Normal readings are stored as `omitted`; degraded or outage states become `ongoing` state-feed events naming the affected operators. |
@@ -187,11 +188,13 @@ The worker currently runs several active scraping strategies on their respective
 
 ## GIS & Spatial Engine
 
-Administrative boundaries and municipal metadata are seeded from the Humanitarian Data Exchange (HDX) Common Operational Datasets for Macedonia:
+Administrative boundaries and the place gazetteer are seeded together in one atomic transaction via `src/infrastructure/database/seed.ts`:
 
-> **GIS Dataset Source:** [HDX — Macedonia Administrative Boundaries (Admin Level 0–2)](https://data.humdata.org/dataset/cod-ab-mkd/resource/9ac00088-e0d1-47b0-a4cd-06500776e93b) (`data/mkd_admbnda_adm2_2025_AB.geojson`)
+> **Municipal Boundaries Source:** [HDX — Macedonia Administrative Boundaries (Admin Level 0–2)](https://data.humdata.org/dataset/cod-ab-mkd/resource/9ac00088-e0d1-47b0-a4cd-06500776e93b) (`data/mkd_admbnda_adm2_2025_AB.geojson`)
+> **Place Gazetteer Source:** OpenStreetMap Macedonia extract compiled into `data/mkd_places_osm_2026.json` via `scripts/extract-osm-places.ts` (`npm run data:osm`)
 
-- **Municipal Polygons & Centroids:** Each feature in the GeoJSON collection is stored in `municipalities` with its `PCODEX` (`code`), `ADM2_PCODE` (`municipalityCode`), `ADM1_PCODE` (`regionCode`), Macedonian and English names, `urban`/`rural` morphological type, `MultiPolygon` boundary (`SRID 4326`), and a surface-guaranteed centroid computed via `ST_PointOnSurface`.
+- **Municipal Polygons & Centroids (`municipalities`):** Each feature in the HDX GeoJSON collection is stored with its `PCODEX` (`code`), `ADM2_PCODE` (`municipalityCode`), `ADM1_PCODE` (`regionCode`), Macedonian and English names, `urban`/`rural` morphological type, `MultiPolygon` boundary (`SRID 4326`), and a surface-guaranteed centroid computed via `ST_PointOnSurface`.
+- **Place Gazetteer (`places`) & Forward Geocoding (`PlaceResolver`):** Named settlements, neighborhoods, and streets from OpenStreetMap are seeded into `places` and tagged with their containing `municipality_code` via PostGIS `ST_Covers`. At worker startup, `PlaceResolver` builds an in-memory municipality-scoped, kind-aware index that forward-geocodes text-only reports to point coordinates (`geom`), while single-segment municipality-wide notices intentionally stay `geom = null`.
 - **Hybrid Proximity Search:** When querying `/api/reports` with `lat`, `lng`, and `radius`, PostGIS returns both exact point reports within the radius (`ST_DWithin` on `reports.geom`) **and** municipality-wide reports (where `geom IS NULL`) whose municipal boundary intersects the search radius.
 
 ---
@@ -310,15 +313,18 @@ async function fetchActiveReports() {
       "externalId": "8f3c2a91d4e6b70192a3c4d5e6f70819",
       "source": "evn",
       "category": "power",
-      "title": "Планирани прекини: Аеродром, Скопје",
+      "title": "Планирани прекини: Јане Сандански, Аеродром",
       "description": "Без електрична енергија ќе останат корисниците во: бул. Јане Сандански.",
       "municipalityCode": "MK0080901",
-      "locationLabel": "Аеродром, Скопје",
+      "locationLabel": "Јане Сандански, Аеродром",
       "status": "ongoing",
       "observedAt": "2026-10-22T17:30:00.000Z",
       "startsAt": "2026-10-22T07:00:00.000Z",
       "endsAt": "2026-10-22T13:00:00.000Z",
-      "coordinates": null
+      "coordinates": {
+        "lng": 21.4628,
+        "lat": 41.9854
+      }
     }
   ],
   "meta": {
@@ -362,18 +368,21 @@ PORT=8080
 DATABASE_URL=postgresql://postgres:password@localhost:5432/glb-db
 
 # Discord Webhook URL for real-time alerts (optional)
-DISCORD_WEBHOOK_URLS=https://discord.com/api/webhooks/aaa/bbb,https://discord.com/api/webhooks/ccc/ddd ...
+DISCORD_WEBHOOK_URLS=https://discord.com/api/webhooks/aaa/bbb,https://discord.com/api/webhooks/ccc/ddd
 ```
 
-### 3. Build, Migrate & Seed GIS Boundaries
+### 3. Build, Migrate & Seed GIS Data
 
-Apply the Drizzle SQL migrations (which enable the `postgis` extension and create all tables/indexes) and seed the Macedonia municipal boundaries from `data/mkd_admbnda_adm2_2025_AB.geojson`:
+Build the bundle, apply the Drizzle SQL migrations (which enable the `postgis` extension and create all tables/indexes), and seed both the Macedonia municipal boundaries (`data/mkd_admbnda_adm2_2025_AB.geojson`) and OpenStreetMap place gazetteer (`data/mkd_places_osm_2026.json`) in one atomic transaction:
 
 ```bash
+# Bundle TypeScript to dist/ (required by db:seed)
+npm run build
+
 # Run Drizzle migrations
 npm run db:migrate
 
-# Seed Macedonia municipalities into PostGIS
+# Seed municipalities and OSM places into PostGIS
 npm run db:seed
 ```
 
@@ -400,7 +409,8 @@ npm run dev:worker
 | `npm run start:worker` | `node dist/worker.js` | Run the compiled production background worker. |
 | `npm run db:generate` | `drizzle-kit generate` | Generate new SQL migration files from `src/core/schema.ts`. |
 | `npm run db:migrate` | `drizzle-kit migrate` | Apply pending SQL migrations to the database. |
-| `npm run db:seed` | `node dist/infrastructure/database/seed.js` | Seed `data/mkd_admbnda_adm2_2025_AB.geojson` into `municipalities`. |
+| `npm run db:seed` | `node dist/infrastructure/database/seed.js` | Seed `data/mkd_admbnda_adm2_2025_AB.geojson` (`municipalities`) and `data/mkd_places_osm_2026.json` (`places`) in one atomic transaction. |
+| `npm run data:osm` | `tsx scripts/extract-osm-places.ts` | Extract settlements, neighborhoods, and streets from an OSM `.osm.pbf` file into `data/mkd_places_osm_2026.json`. |
 | `npm test` | `node --import tsx --test "tests/*.test.ts"` | Run the automated test suite. |
 | `npm run lint` | `biome check src tests` | Run Biome linter and formatter checks. |
 | `npm run lint:fix` | `biome check --write src tests` | Automatically fix lint and formatting issues with Biome. |
@@ -444,7 +454,10 @@ The production stack consists of four services:
 ```text
 glb/
 ├── data/
-│   └── mkd_admbnda_adm2_2025_AB.geojson # Official HDX Macedonia Admin Level 2 boundaries
+│   ├── mkd_admbnda_adm2_2025_AB.geojson # Official HDX Macedonia Admin Level 2 boundaries
+│   └── mkd_places_osm_2026.json         # OpenStreetMap settlements, neighborhoods & streets gazetteer
+├── scripts/
+│   └── extract-osm-places.ts            # Builds data/mkd_places_osm_2026.json from an OSM PBF extract
 ├── secrets/
 │   └── database_password.example.txt    # Template for Docker Compose DB secret
 ├── src/
@@ -460,9 +473,10 @@ glb/
 │   │   └── logging/                     # Winston console + daily rotating file logger
 │   ├── modules/
 │   │   ├── api/                         # Hono app, routes, Drizzle queries & DTO validators
-│   │   └── scraping/                    # ScrapingOrchestrator, MunicipalityResolver & Strategies
+│   │   └── scraping/                    # ScrapingOrchestrator, MunicipalityResolver, PlaceResolver & Strategies
 │   ├── server.ts                        # Read-only HTTP API entrypoint
 │   └── worker.ts                        # Write-only background scraper entrypoint
+├── tests/                               # Node test suite covering strategies, resolvers, API & utilities
 ├── Dockerfile                           # Multi-stage Node 24 Alpine build
 ├── biome.json                           # Biome linter & formatter configuration
 ├── docker-compose.yml                   # Production multi-container orchestration
@@ -480,7 +494,7 @@ Contributions, new utility scraping strategies, and geospatial improvements are 
 
 1. Fork the repository and create a feature branch.
 2. Follow the existing module conventions (use explicit `.js` extensions on relative imports for `NodeNext` ESM resolution).
-3. Run `npm run lint` and `npx tsc --noEmit` to verify your changes pass **Biome** and strict TypeScript checks.
+3. Run `npm run lint`, `npx tsc --noEmit`, and `npm test` to verify your changes pass **Biome**, strict TypeScript checks, and the test suite.
 4. Submit a Pull Request.
 
 ---

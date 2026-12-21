@@ -3,12 +3,15 @@ import {
     type OpstinaStrumicaPost,
     opstinaStrumicaResponseSchema,
 } from '../../../core/validation/opstina-strumica.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
+import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
 import {
     decodeHtmlText,
     dropLeadingHeader,
+    expandPlaceList,
     formatMacedonianList,
     formatSummarySentences,
     scanCapitalizedList,
@@ -66,7 +69,9 @@ const TITLE_SUBJECTS: Record<StrumicaClass, string> = {
     outage: 'Прекин во водоснабдувањето',
     ban: 'Забрана за вода за пиење',
 };
+
 type LocationKind = 'fountain' | 'settlement' | 'stadium' | 'town';
+
 type Location = {
     location: string;
     label: string;
@@ -74,6 +79,7 @@ type Location = {
     municipalityWide: boolean;
     kind: LocationKind;
 };
+
 type Entry = {
     post: OpstinaStrumicaPost;
     publishDate: Date;
@@ -81,7 +87,9 @@ type Entry = {
     body: string;
     classification: StrumicaClass;
     location: Location;
+    isMultiLocation: boolean;
 };
+
 type EventWindow = {
     startsAt: Date;
     endsAt: Date | null;
@@ -116,10 +124,12 @@ export class OpstinaStrumicaStrategy
     readonly category = 'water' as const;
     readonly target = 'reports';
     readonly schedule: string;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string) {
+    constructor(url: string, schedule: string, placeResolver: PlaceResolver) {
         this.url = url;
         this.schedule = schedule;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<OpstinaStrumicaPost[]> {
@@ -148,39 +158,54 @@ export class OpstinaStrumicaStrategy
             }
             const classification = this.classify(combined, title);
             if (classification === null) return [];
-            return [
-                {
-                    post,
-                    publishDate,
-                    title,
-                    body,
-                    classification,
-                    location: this.locationFor(title, body),
-                },
-            ];
+            const locations = this.locationsFor(title, body);
+            const isMultiLocation = locations.length > 1;
+            return locations.map((location) => ({
+                post,
+                publishDate,
+                title,
+                body,
+                classification,
+                location,
+                isMultiLocation,
+            }));
         });
 
-        return entries.map((entry) => ({
-            externalId: hashExternalId(entry.post.id),
-            source: this.source,
-            category: this.category,
-            title: `${TITLE_SUBJECTS[entry.classification]}: ${entry.location.location}`,
-            description: this.describe(
-                entry.title,
-                entry.post.content.rendered,
-            ),
-            municipalityCode: STRUMICA_MUNICIPALITY_CODE,
-            locationLabel: entry.location.label,
-            ...this.windowFor(entry, entries, now),
-            observedAt: now,
-            rawPayload: {
-                postId: entry.post.id,
-                date: entry.post.date.trim(),
-                dateGmt: entry.post.date_gmt.trim(),
-                link: entry.post.link.trim(),
-                title: entry.title,
-            },
-        }));
+        return entries.map((entry) => {
+            const placeRef = this.placeResolver.resolve(
+                STRUMICA_MUNICIPALITY_CODE,
+                entry.location.label,
+            );
+            return {
+                externalId: entry.isMultiLocation
+                    ? hashExternalId(
+                          entry.post.id,
+                          entry.location.location.toLowerCase(),
+                      )
+                    : hashExternalId(entry.post.id),
+                source: this.source,
+                category: this.category,
+                title: `${TITLE_SUBJECTS[entry.classification]}: ${entry.location.location}`,
+                description: this.describe(
+                    entry.title,
+                    entry.post.content.rendered,
+                ),
+                municipalityCode: STRUMICA_MUNICIPALITY_CODE,
+                locationLabel: entry.location.label,
+                geom: placeRef
+                    ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                    : null,
+                ...this.windowFor(entry, entries, now),
+                observedAt: now,
+                rawPayload: {
+                    postId: entry.post.id,
+                    date: entry.post.date.trim(),
+                    dateGmt: entry.post.date_gmt.trim(),
+                    link: entry.post.link.trim(),
+                    title: entry.title,
+                },
+            };
+        });
     }
 
     private classify(combined: string, title: string): StrumicaClass | null {
@@ -298,7 +323,7 @@ export class OpstinaStrumicaStrategy
         );
     }
 
-    private locationFor(title: string, body: string): Location {
+    private locationsFor(title: string, body: string): Location[] {
         const fountain =
             title.match(FOUNTAIN_RE)?.[1] ?? body.match(FOUNTAIN_RE)?.[1];
         if (fountain !== undefined) {
@@ -307,25 +332,26 @@ export class OpstinaStrumicaStrategy
             const location = place
                 ? `чесма „${fountain}“, ${place}`
                 : `чесма „${fountain}“`;
-            return toLocation(
-                location,
-                [fountain, ...(places ?? [])],
-                'fountain',
-            );
+            return [
+                toLocation(location, [fountain, ...(places ?? [])], 'fountain'),
+            ];
         }
 
         if (STADIUM_RE.test(title) || STADIUM_RE.test(body)) {
-            return toLocation('Стадионот', ['стадионот'], 'stadium');
+            return [toLocation('Стадионот', ['стадионот'], 'stadium')];
         }
 
         const places = this.placeList(title) ?? this.placeList(body);
-        return places
-            ? toLocation(
-                  formatMacedonianList(places) ?? STRUMICA_TOWN,
-                  places,
-                  'settlement',
-              )
-            : toLocation(STRUMICA_TOWN, ['струмица'], 'town');
+        if (places) {
+            const expanded = expandPlaceList(places);
+            if (expanded.length > 0) {
+                return expanded.map((place) =>
+                    toLocation(place, [place], 'settlement'),
+                );
+            }
+        }
+
+        return [toLocation(STRUMICA_TOWN, ['струмица'], 'town')];
     }
 
     private placeList(text: string): string[] | null {

@@ -23,6 +23,12 @@ export const lifecycleStatusEnum = pgEnum('lifecycle_status', [
     'omitted',
 ]);
 
+export const placeKindEnum = pgEnum('place_kind', [
+    'settlement',
+    'neighborhood',
+    'street',
+]);
+
 const pointGeometry = customType<{ data: string }>({
     dataType: () => 'geometry(Point, 4326)',
 });
@@ -52,6 +58,26 @@ export const municipalities = pgTable(
         index('idx_municipalities_region').on(t.regionCode),
         index('idx_municipalities_boundary').using('gist', t.boundaryGeom),
         index('idx_municipalities_center').using('gist', t.centerGeom),
+    ],
+);
+
+export const places = pgTable(
+    'places',
+    {
+        id: serial('id').primaryKey(),
+        osmId: text('osm_id').notNull().unique(),
+        kind: placeKindEnum('kind').notNull(),
+        name: text('name').notNull(),
+        nameMk: text('name_mk'),
+        nameEn: text('name_en'),
+        altNames: text('alt_names').array().notNull().default([]),
+        municipalityCode: text('municipality_code'), // municipality.code
+        geom: pointGeometry('geom').notNull(),
+    },
+    (t) => [
+        index('idx_places_municipality_code').on(t.municipalityCode),
+        index('idx_places_kind').on(t.kind),
+        index('idx_places_geom').using('gist', t.geom),
     ],
 );
 
@@ -149,6 +175,9 @@ export const events = pgTable(
 
 export type MunicipalityItem = typeof municipalities.$inferSelect;
 export type MunicipalityInsert = typeof municipalities.$inferInsert;
+
+export type PlaceItem = typeof places.$inferSelect;
+export type PlaceInsert = typeof places.$inferInsert;
 
 export type ReportItem = typeof reports.$inferSelect;
 export type ReportInsert = typeof reports.$inferInsert;

@@ -3,12 +3,14 @@ import {
     type OpstinaDebrcaItem,
     opstinaDebrcaResponseSchema,
 } from '../../../core/validation/opstina-debrca.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
+import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
 import {
     decodeHtmlText,
-    formatMacedonianList,
+    expandPlaceList,
     formatSummarySentences,
     scanCapitalizedList,
     splitSentences,
@@ -71,10 +73,12 @@ export class OpstinaDebrcaStrategy
     readonly category = 'water' as const;
     readonly target = 'reports';
     readonly schedule: string;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string) {
+    constructor(url: string, schedule: string, placeResolver: PlaceResolver) {
         this.url = url;
         this.schedule = schedule;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<OpstinaDebrcaItem[]> {
@@ -88,43 +92,48 @@ export class OpstinaDebrcaStrategy
     ): Promise<OpstinaDebrcaReportInsert[]> {
         const now = new Date();
         const results: OpstinaDebrcaReportInsert[] = [];
-
         for (const post of posts) {
             const publishDate = parseWordPressPublishDate(post);
             if (!publishDate) continue;
-
             const title = this.cleanText(post.title.rendered);
             const body = this.cleanText(post.content.rendered);
             if (!body && !title) continue;
-
             const combined = `${title} ${body}`;
             if (NOISE_RE.test(combined) || !WATER_RE.test(combined)) continue;
-
-            const villageLabel = formatMacedonianList(
-                this.extractLocation(title, body),
-            );
-            const locationLabel = villageLabel
-                ? `${villageLabel}, Дебрца`
-                : 'Дебрца';
-
-            results.push({
-                externalId: hashExternalId(post.id),
-                source: this.source,
-                category: this.category,
-                title: this.formatTitle(title, body, villageLabel ?? 'Дебрца'),
-                description: this.formatDescription(title, body),
-                municipalityCode: DEBRCA_MUNICIPALITY_CODE,
-                locationLabel,
-                ...this.parseEventWindow(title, body, publishDate, now),
-                observedAt: now,
-                rawPayload: {
-                    postId: post.id,
-                    date: post.date.trim(),
-                    dateGmt: post.date_gmt.trim(),
-                    link: post.link.trim(),
-                    title,
-                },
-            });
+            const villages = expandPlaceList(this.extractLocation(title, body));
+            const targets = villages.length === 0 ? ['Дебрца'] : villages;
+            for (const village of targets) {
+                const locationLabel =
+                    villages.length === 0 ? 'Дебрца' : `${village}, Дебрца`;
+                const placeRef = this.placeResolver.resolve(
+                    DEBRCA_MUNICIPALITY_CODE,
+                    locationLabel,
+                );
+                results.push({
+                    externalId:
+                        targets.length === 1
+                            ? hashExternalId(post.id)
+                            : hashExternalId(post.id, village.toLowerCase()),
+                    source: this.source,
+                    category: this.category,
+                    title: this.formatTitle(title, body, village),
+                    description: this.formatDescription(title, body),
+                    municipalityCode: DEBRCA_MUNICIPALITY_CODE,
+                    locationLabel,
+                    geom: placeRef
+                        ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                        : null,
+                    ...this.parseEventWindow(title, body, publishDate, now),
+                    observedAt: now,
+                    rawPayload: {
+                        postId: post.id,
+                        date: post.date.trim(),
+                        dateGmt: post.date_gmt.trim(),
+                        link: post.link.trim(),
+                        title,
+                    },
+                });
+            }
         }
 
         return results;
@@ -139,7 +148,6 @@ export class OpstinaDebrcaStrategy
         const combined = `${title} ${body}`;
         const isClosed = CLOSED_RE.test(combined);
         const ageMs = now.getTime() - publishDate.getTime();
-
         const window =
             this.parseMultiDayPeriod(body) ?? this.parseSingleDayWindow(body);
         if (window) {

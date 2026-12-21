@@ -3,14 +3,16 @@ import {
     type OpstinaGevgelijaPost,
     opstinaGevgelijaResponseSchema,
 } from '../../../core/validation/opstina-gevgelija.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
+import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
 import {
     decodeHtmlText,
     dropLeadingHeader,
     ensurePeriod,
-    formatMacedonianList,
+    expandPlaceList,
     scanCapitalizedList,
     splitSentences,
 } from './util/text.js';
@@ -98,10 +100,12 @@ export class OpstinaGevgelijaStrategy
     readonly url: string;
     readonly target = 'reports';
     readonly schedule: string;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string) {
+    constructor(url: string, schedule: string, placeResolver: PlaceResolver) {
         this.url = url;
         this.schedule = schedule;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<OpstinaGevgelijaPost[]> {
@@ -127,31 +131,44 @@ export class OpstinaGevgelijaStrategy
             const classification = this.classify(title, body);
             if (classification === null) continue;
 
-            const location = this.locationFor(classification, title, body);
-            rows.push({
-                externalId: hashExternalId(post.id),
-                source: this.source,
-                category: classification.category,
-                title: this.formatTitle(classification, location),
-                description: this.describe(title, post.content.rendered),
-                municipalityCode: MUNICIPALITY_CODE,
-                locationLabel: this.formatLocationLabel(location),
-                ...this.windowFor(
-                    classification,
-                    title,
-                    body,
-                    publishDate,
-                    now,
-                ),
-                observedAt: now,
-                rawPayload: {
-                    postId: post.id,
-                    date: post.date.trim(),
-                    dateGmt: post.date_gmt.trim(),
-                    link: post.link.trim(),
-                    title,
-                },
-            });
+            const locations = this.locationsFor(classification, title, body);
+            for (const location of locations) {
+                const locationLabel = this.formatLocationLabel(location);
+                const placeRef = this.placeResolver.resolve(
+                    MUNICIPALITY_CODE,
+                    locationLabel,
+                );
+                rows.push({
+                    externalId:
+                        locations.length === 1
+                            ? hashExternalId(post.id)
+                            : hashExternalId(post.id, location.toLowerCase()),
+                    source: this.source,
+                    category: classification.category,
+                    title: this.formatTitle(classification, location),
+                    description: this.describe(title, post.content.rendered),
+                    municipalityCode: MUNICIPALITY_CODE,
+                    locationLabel,
+                    geom: placeRef
+                        ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                        : null,
+                    ...this.windowFor(
+                        classification,
+                        title,
+                        body,
+                        publishDate,
+                        now,
+                    ),
+                    observedAt: now,
+                    rawPayload: {
+                        postId: post.id,
+                        date: post.date.trim(),
+                        dateGmt: post.date_gmt.trim(),
+                        link: post.link.trim(),
+                        title,
+                    },
+                });
+            }
         }
 
         return rows;
@@ -311,24 +328,22 @@ export class OpstinaGevgelijaStrategy
         };
     }
 
-    private locationFor(
+    private locationsFor(
         classification: Classification,
         title: string,
         body: string,
-    ): string {
+    ): string[] {
         return classification.category === 'road'
-            ? this.roadLocation(title, body)
-            : this.waterLocation(title, body);
+            ? [this.roadLocation(title, body)]
+            : this.waterLocations(title, body);
     }
 
-    private waterLocation(title: string, body: string): string {
+    private waterLocations(title: string, body: string): string[] {
         const list = this.titlePlaceList(title);
-        if (list !== null) return list;
-
+        if (list !== null) return expandPlaceList(list);
         const place = this.bodyPlace(body);
-        if (place) return place;
-
-        return MUNICIPALITY_NAME;
+        if (place) return [place];
+        return [MUNICIPALITY_NAME];
     }
 
     private bodyPlace(body: string): string | null {
@@ -345,12 +360,12 @@ export class OpstinaGevgelijaStrategy
         return words.length > 0 ? words.join(' ') : null;
     }
 
-    private titlePlaceList(title: string): string | null {
+    private titlePlaceList(title: string): string[] | null {
         for (const match of title.matchAll(TOWN_ANCHOR_RE)) {
             const items = scanCapitalizedList(
                 title.slice((match.index ?? 0) + match[0].length),
             );
-            if (items.length > 0) return formatMacedonianList(items);
+            if (items.length > 0) return items;
         }
         return null;
     }
@@ -421,7 +436,7 @@ export class OpstinaGevgelijaStrategy
             ),
         );
         const prose = body.trim() || title.trim();
-        // ~435 chars in the real ban's first two sentences; the shared 280-char guard would drop the fountain sentence, so keep two sentences explicitly.
+
         return ensurePeriod(splitSentences(prose).slice(0, 2).join(' '));
     }
 

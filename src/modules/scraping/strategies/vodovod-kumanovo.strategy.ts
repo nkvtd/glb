@@ -3,8 +3,10 @@ import {
     type VodovodKumanovoItem,
     vodovodKumanovoResponseSchema,
 } from '../../../core/validation/vodovod-kumanovo.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
+import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
 import { capitalizeFirst, decodeHtmlText, ensurePeriod } from './util/text.js';
 import {
@@ -36,10 +38,12 @@ export class VodovodKumanovoStrategy
     readonly category = 'water' as const;
     readonly target = 'reports';
     readonly schedule: string;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string) {
+    constructor(url: string, schedule: string, placeResolver: PlaceResolver) {
         this.url = url;
         this.schedule = schedule;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<VodovodKumanovoItem[]> {
@@ -79,39 +83,54 @@ export class VodovodKumanovoStrategy
 
                 const { location, detail } =
                     this.splitLocationAndDetail(rawItem);
-
-                const locationLabel = this.formatLocationLabel(location);
                 const isDefect =
                     DEFECT_KEYWORDS_RE.test(rawItem) || detail === null;
-
-                results.push({
-                    externalId: this.buildExternalId(post.id, normalizedKey),
-                    source: this.source,
-                    category: this.category,
-                    title: this.formatTitle(isDefect, location),
-                    description: this.formatDescription(
-                        location,
-                        detail,
-                        rawItem,
-                    ),
-                    municipalityCode: KUMANOVO_MUNICIPALITY_CODE,
-                    locationLabel,
-                    status,
-                    observedAt: now,
-                    startsAt,
-                    endsAt,
-                    rawPayload: {
-                        postId: post.id,
-                        date: postDate,
-                        link: postLink,
-                        title: postTitle,
-                        item: rawItem,
-                        items: rawItems,
-                    },
-                });
+                const locations = this.splitMultiLocations(location);
+                for (const splitLocation of locations) {
+                    const locationLabel =
+                        this.formatLocationLabel(splitLocation);
+                    const placeRef = this.placeResolver.resolve(
+                        KUMANOVO_MUNICIPALITY_CODE,
+                        locationLabel,
+                    );
+                    results.push({
+                        externalId:
+                            locations.length === 1
+                                ? this.buildExternalId(post.id, normalizedKey)
+                                : hashExternalId(
+                                      post.id,
+                                      normalizedKey,
+                                      (splitLocation ?? '').toLowerCase(),
+                                  ),
+                        source: this.source,
+                        category: this.category,
+                        title: this.formatTitle(isDefect, splitLocation),
+                        description: this.formatDescription(
+                            splitLocation,
+                            detail,
+                            rawItem,
+                        ),
+                        municipalityCode: KUMANOVO_MUNICIPALITY_CODE,
+                        locationLabel,
+                        geom: placeRef
+                            ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                            : null,
+                        status,
+                        observedAt: now,
+                        startsAt,
+                        endsAt,
+                        rawPayload: {
+                            postId: post.id,
+                            date: postDate,
+                            link: postLink,
+                            title: postTitle,
+                            item: rawItem,
+                            items: rawItems,
+                        },
+                    });
+                }
             }
         }
-
         return results;
     }
 
@@ -211,6 +230,16 @@ export class VodovodKumanovoStrategy
         }
 
         return { location: null, detail: text };
+    }
+
+    private splitMultiLocations(location: string | null): Array<string | null> {
+        if (!location) return [null];
+        return location
+            .split(
+                /\s+и\s+(?=(?:ул\.|улица|бул\.|булевар|нас\.|населба|м\.в\.|н\.м\.|с\.|село|плоштад)\s)/iu,
+            )
+            .map((part) => part.trim())
+            .filter((part) => part.length > 0);
     }
 
     private formatLocationLabel(location: string | null): string {

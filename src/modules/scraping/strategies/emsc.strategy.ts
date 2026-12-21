@@ -3,7 +3,7 @@ import {
     type EmscFeature,
     emscResponseSchema,
 } from '../../../core/validation/emsc.js';
-import type { MunicipalityResolver } from '../resolver.js';
+import type { MunicipalityResolver } from '../municipality-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { fetchJsonOrNull } from './util/fetch.js';
 import { formatEwktPoint } from './util/geo.js';
@@ -20,12 +20,16 @@ export class EmscStrategy
     readonly category = 'earthquake' as const;
     readonly target = 'reports';
     readonly schedule: string;
-    private readonly resolver: MunicipalityResolver;
+    private readonly municipalityResolver: MunicipalityResolver;
 
-    constructor(url: string, schedule: string, resolver: MunicipalityResolver) {
+    constructor(
+        url: string,
+        schedule: string,
+        municipalityResolver: MunicipalityResolver,
+    ) {
         this.url = url;
         this.schedule = schedule;
-        this.resolver = resolver;
+        this.municipalityResolver = municipalityResolver;
     }
 
     async fetch(): Promise<EmscFeature[]> {
@@ -52,7 +56,10 @@ export class EmscStrategy
             const p = item.properties;
             if (!Number.isFinite(p.lon) || !Number.isFinite(p.lat)) continue;
 
-            const resolved = await this.resolver.resolveCoords(p.lon, p.lat);
+            const resolved = await this.municipalityResolver.resolveCoords(
+                p.lon,
+                p.lat,
+            );
             if (!resolved && p.mag < CROSS_BORDER_MIN_MAG) continue;
 
             const isDomestic = resolved !== null;

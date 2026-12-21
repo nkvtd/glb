@@ -7,7 +7,7 @@ import {
     type IodaSignalSeries,
     iodaSignalsResponseSchema,
 } from '../../../core/validation/ioda.js';
-import type { MunicipalityResolver } from '../resolver.js';
+import type { MunicipalityResolver } from '../municipality-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { fetchJson } from './util/fetch.js';
 import {
@@ -20,7 +20,9 @@ import { formatPercentComma } from './util/text.js';
 import { formatLocalDate } from './util/time.js';
 
 const WINDOW_SECONDS = 86_400;
+
 const IGNORED_REGION_CODES = new Set(['2592', '4870']);
+
 const REGION_NAME_OVERRIDES: Readonly<Record<string, string>> = {
     '2598': 'Росоман',
     '2601': 'Старо Нагоричане',
@@ -49,18 +51,18 @@ export class IodaReportsStrategy
     readonly target = 'reports';
     readonly schedule: string;
     readonly stateFeed = true;
-    private readonly resolver: MunicipalityResolver;
+    private readonly municipalityResolver: MunicipalityResolver;
     private readonly now: () => Date;
 
     constructor(
         url: string,
         schedule: string,
-        resolver: MunicipalityResolver,
+        municipalityResolver: MunicipalityResolver,
         now: () => Date = () => new Date(),
     ) {
         this.url = url;
         this.schedule = schedule;
-        this.resolver = resolver;
+        this.municipalityResolver = municipalityResolver;
         this.now = now;
     }
 
@@ -110,7 +112,7 @@ export class IodaReportsStrategy
             if (IGNORED_REGION_CODES.has(item.entityCode)) continue;
             const lookupName =
                 REGION_NAME_OVERRIDES[item.entityCode] ?? item.entityName;
-            const resolved = this.resolver.resolveText(lookupName);
+            const resolved = this.municipalityResolver.resolveText(lookupName);
             if (!resolved) continue;
             const municipalityCode = resolved.code;
             const municipalityName = resolved.nameMk;

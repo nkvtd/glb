@@ -29,6 +29,13 @@
       "when": 1792611828578,
       "tag": "0003_marvelous_green_goblin",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797727241998,
+      "tag": "0004_wide_miss_america",
+      "breakpoints": true
     }
   ]
 }

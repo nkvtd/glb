@@ -38,6 +38,7 @@
     "@biomejs/biome": "^2.6.11",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.21.0",
+    "osm-pbf-parser-node": "^1.1.4",
     "rimraf": "^6.1.5",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
@@ -47,10 +48,11 @@
   },
   "scripts": {
     "build": "rimraf dist && node esbuild.config.js",
-    "test": "node --import tsx --test \"tests/*.test.ts\"",
-    "lint": "biome check src tests",
-    "lint:fix": "biome check --write src tests",
-    "format": "biome format --write src tests",
+    "test": "tsx --test \"tests/*.test.ts\"",
+    "lint": "biome check src tests scripts",
+    "lint:fix": "biome check --write src tests scripts",
+    "format": "biome format --write src tests scripts",
+    "data:osm": "tsx scripts/extract-osm-places.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "node dist/infrastructure/database/seed.js",

@@ -3,11 +3,14 @@ import {
     type OpstinaVelesItem,
     opstinaVelesResponseSchema,
 } from '../../../core/validation/opstina-veles.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
+import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
 import {
     decodeHtmlText,
+    expandPlaceList,
     formatSummarySentences,
     splitSentences,
     toTitleCase,
@@ -49,6 +52,9 @@ const LOCATION_RE =
 
 const LOCATION_STOP_WORDS_RE = /^(?:е|ќе|во|од|за|до|поради|со|и|низ)$/iu;
 
+const NON_PLACE_LOCATION_RE =
+    /^(?:ул\.|улица|бул\.|булевар|трафостаница|река(?:та)?|акумулација|езеро)(?=\s|$)/iu;
+
 const PR_SENTENCE_RE =
     /^(?:Општина\s+Велес\s+(?:континуирано|ги\s+замолува|продолжува)|Со\s+(?:оваа|овие\s+активности|реконструкцијата\s+на)|Реконструкцијата\s+се\s+реализираше)/iu;
 
@@ -76,10 +82,12 @@ export class OpstinaVelesStrategy
     readonly url: string;
     readonly target = 'reports';
     readonly schedule: string;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string) {
+    constructor(url: string, schedule: string, placeResolver: PlaceResolver) {
         this.url = url;
         this.schedule = schedule;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<OpstinaVelesItem[]> {
@@ -106,39 +114,58 @@ export class OpstinaVelesStrategy
             if (!category) continue;
 
             const location = this.extractLocation(title, body);
-            const locationLabel = this.formatLocationLabel(location);
-
-            results.push({
-                externalId: hashExternalId(post.id),
-                source: this.source,
-                category,
-                title: this.formatTitle(
+            const targets: Array<string | null> =
+                location === null
+                    ? [null]
+                    : NON_PLACE_LOCATION_RE.test(location)
+                      ? [location]
+                      : expandPlaceList([location]);
+            for (const target of targets) {
+                const locationLabel = this.formatLocationLabel(target);
+                const placeRef = this.placeResolver.resolve(
+                    VELES_MUNICIPALITY_CODE,
+                    locationLabel,
+                );
+                results.push({
+                    externalId:
+                        targets.length === 1
+                            ? hashExternalId(post.id)
+                            : hashExternalId(
+                                  post.id,
+                                  (target ?? 'Велес').toLowerCase(),
+                              ),
+                    source: this.source,
                     category,
-                    title,
-                    body,
-                    location ?? 'Велес',
-                ),
-                description: this.formatDescription(title, body),
-                municipalityCode: VELES_MUNICIPALITY_CODE,
-                locationLabel,
-                ...this.parseEventWindow(
-                    category,
-                    title,
-                    body,
-                    publishDate,
-                    now,
-                ),
-                observedAt: now,
-                rawPayload: {
-                    postId: post.id,
-                    date: post.date.trim(),
-                    dateGmt: post.date_gmt.trim(),
-                    link: this.canonicalizeLink(post.link),
-                    title,
-                },
-            });
+                    title: this.formatTitle(
+                        category,
+                        title,
+                        body,
+                        target ?? 'Велес',
+                    ),
+                    description: this.formatDescription(title, body),
+                    municipalityCode: VELES_MUNICIPALITY_CODE,
+                    locationLabel,
+                    geom: placeRef
+                        ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                        : null,
+                    ...this.parseEventWindow(
+                        category,
+                        title,
+                        body,
+                        publishDate,
+                        now,
+                    ),
+                    observedAt: now,
+                    rawPayload: {
+                        postId: post.id,
+                        date: post.date.trim(),
+                        dateGmt: post.date_gmt.trim(),
+                        link: this.canonicalizeLink(post.link),
+                        title,
+                    },
+                });
+            }
         }
-
         return results;
     }
 

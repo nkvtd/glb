@@ -3,11 +3,14 @@ import {
     type OpstinaIlindenItem,
     opstinaIlindenResponseSchema,
 } from '../../../core/validation/opstina-ilinden.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
+import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
 import {
     decodeHtmlText,
+    expandPlaceList,
     formatSummarySentences,
     splitSentences,
 } from './util/text.js';
@@ -68,10 +71,12 @@ export class OpstinaIlindenStrategy
     readonly url: string;
     readonly target = 'reports';
     readonly schedule: string;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string) {
+    constructor(url: string, schedule: string, placeResolver: PlaceResolver) {
         this.url = url;
         this.schedule = schedule;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<OpstinaIlindenItem[]> {
@@ -97,33 +102,45 @@ export class OpstinaIlindenStrategy
             const category = this.classifyPost(title);
             if (!category) continue;
 
-            const location = this.extractLocation(title, body) ?? 'Илинден';
-            const locationLabel = this.formatLocationLabel(location);
-
-            results.push({
-                externalId: hashExternalId(post.id),
-                source: this.source,
-                category,
-                title: this.formatTitle(category, location),
-                description: this.formatDescription(title, body),
-                municipalityCode: ILINDEN_MUNICIPALITY_CODE,
-                locationLabel,
-                ...this.parseEventWindow(
+            const locations = this.extractLocations(title, body);
+            const targets = locations.length === 0 ? ['Илинден'] : locations;
+            for (const location of targets) {
+                const locationLabel = this.formatLocationLabel(location);
+                const placeRef = this.placeResolver.resolve(
+                    ILINDEN_MUNICIPALITY_CODE,
+                    locationLabel,
+                );
+                results.push({
+                    externalId:
+                        targets.length === 1
+                            ? hashExternalId(post.id)
+                            : hashExternalId(post.id, location.toLowerCase()),
+                    source: this.source,
                     category,
-                    title,
-                    body,
-                    publishDate,
-                    now,
-                ),
-                observedAt: now,
-                rawPayload: {
-                    postId: post.id,
-                    date: post.date.trim(),
-                    dateGmt: post.date_gmt.trim(),
-                    link: post.link.trim(),
-                    title,
-                },
-            });
+                    title: this.formatTitle(category, location),
+                    description: this.formatDescription(title, body),
+                    municipalityCode: ILINDEN_MUNICIPALITY_CODE,
+                    locationLabel,
+                    geom: placeRef
+                        ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                        : null,
+                    ...this.parseEventWindow(
+                        category,
+                        title,
+                        body,
+                        publishDate,
+                        now,
+                    ),
+                    observedAt: now,
+                    rawPayload: {
+                        postId: post.id,
+                        date: post.date.trim(),
+                        dateGmt: post.date_gmt.trim(),
+                        link: post.link.trim(),
+                        title,
+                    },
+                });
+            }
         }
 
         return results;
@@ -232,14 +249,14 @@ export class OpstinaIlindenStrategy
         return buildLocalWindow(day, 0, 0, 23, 59, 59, 999);
     }
 
-    private extractLocation(title: string, body: string): string | null {
+    private extractLocations(title: string, body: string): string[] {
         const names =
             this.extractPrefixedNames(body) ??
             this.extractPrefixedNames(title) ??
             this.extractAnchoredList(body) ??
             this.extractAnchoredList(title);
 
-        return names ? this.formatLocationList(names) : null;
+        return names ? expandPlaceList(names) : [];
     }
 
     private extractPrefixedNames(text: string): string[] | null {
@@ -266,15 +283,6 @@ export class OpstinaIlindenStrategy
         }
 
         return names.length > 0 ? names : null;
-    }
-
-    private formatLocationList(names: string[]): string | null {
-        const [first] = names;
-        if (first === undefined) return null;
-        if (names.length === 1) return first;
-
-        const last = names[names.length - 1] ?? first;
-        return `${names.slice(0, -1).join(', ')} и ${last}`;
     }
 
     private formatLocationLabel(location: string): string {

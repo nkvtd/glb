@@ -4,7 +4,7 @@ import {
     type MeteoalarmWarningWrapper,
     meteoalarmResponseSchema,
 } from '../../../core/validation/meteoalarm.js';
-import type { MunicipalityResolver } from '../resolver.js';
+import type { MunicipalityResolver } from '../municipality-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { fetchJson } from './util/fetch.js';
 import { hashExternalId } from './util/hash.js';
@@ -73,12 +73,16 @@ export class MeteoalarmStrategy
     readonly category = 'weather' as const;
     readonly target = 'reports';
     readonly schedule: string;
-    private readonly resolver: MunicipalityResolver;
+    private readonly municipalityResolver: MunicipalityResolver;
 
-    constructor(url: string, schedule: string, resolver: MunicipalityResolver) {
+    constructor(
+        url: string,
+        schedule: string,
+        municipalityResolver: MunicipalityResolver,
+    ) {
         this.url = url;
         this.schedule = schedule;
-        this.resolver = resolver;
+        this.municipalityResolver = municipalityResolver;
     }
 
     async fetch(): Promise<MeteoalarmWarningWrapper[]> {
@@ -149,7 +153,7 @@ export class MeteoalarmStrategy
                         .toUpperCase() ?? null;
 
                 const regionMunicipalities =
-                    this.resolver.resolveRegion(nutsCode);
+                    this.municipalityResolver.resolveRegion(nutsCode);
 
                 const targets =
                     regionMunicipalities.length > 0
@@ -157,8 +161,9 @@ export class MeteoalarmStrategy
                         : [
                               {
                                   code:
-                                      this.resolver.resolveText(area.areaDesc)
-                                          ?.code ?? null,
+                                      this.municipalityResolver.resolveText(
+                                          area.areaDesc,
+                                      )?.code ?? null,
                                   nameMk: area.areaDesc.trim(),
                               },
                           ];

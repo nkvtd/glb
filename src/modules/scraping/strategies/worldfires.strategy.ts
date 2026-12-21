@@ -6,7 +6,7 @@ import {
     type WorldFiresHotspot,
     worldFiresHotspotsResponseSchema,
 } from '../../../core/validation/worldfires.js';
-import type { MunicipalityResolver } from '../resolver.js';
+import type { MunicipalityResolver } from '../municipality-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { fetchJsonOrNull } from './util/fetch.js';
 import { formatEwktPoint } from './util/geo.js';
@@ -42,12 +42,16 @@ export class WorldFiresStrategy
     readonly category = 'wildfire' as const;
     readonly target = 'reports';
     readonly schedule: string;
-    private readonly resolver: MunicipalityResolver;
+    private readonly municipalityResolver: MunicipalityResolver;
 
-    constructor(url: string, schedule: string, resolver: MunicipalityResolver) {
+    constructor(
+        url: string,
+        schedule: string,
+        municipalityResolver: MunicipalityResolver,
+    ) {
         this.url = url;
         this.schedule = schedule;
-        this.resolver = resolver;
+        this.municipalityResolver = municipalityResolver;
     }
 
     async fetch(): Promise<WorldFiresHotspot[]> {
@@ -73,7 +77,7 @@ export class WorldFiresStrategy
                 continue;
             }
 
-            const resolved = await this.resolver.resolveCoords(
+            const resolved = await this.municipalityResolver.resolveCoords(
                 item.lon,
                 item.lat,
             );

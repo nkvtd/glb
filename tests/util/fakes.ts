@@ -5,10 +5,14 @@ import type { DbOrTx } from '../../src/infrastructure/database/db.js';
 import type {
     MunicipalityRef,
     MunicipalityResolver,
-} from '../../src/modules/scraping/resolver.js';
+} from '../../src/modules/scraping/municipality-resolver.js';
+import type {
+    PlaceRef,
+    PlaceResolver,
+} from '../../src/modules/scraping/place-resolver.js';
 import { sqlParams } from './assertions.js';
 
-export type FakeResolverOverrides = {
+export type FakeMunicipalityResolverOverrides = {
     /** Exact-match map for `resolveText`, or a custom callback. */
     text?:
         | Map<string, MunicipalityRef>
@@ -29,8 +33,8 @@ export type FakeResolverOverrides = {
           ) => Array<{ code: string; nameMk: string }>);
 };
 
-export function createFakeResolver(
-    overrides: FakeResolverOverrides = {},
+export function createFakeMunicipalityResolver(
+    overrides: FakeMunicipalityResolverOverrides = {},
 ): MunicipalityResolver {
     const resolveText = (text?: string | null): MunicipalityRef | null => {
         if (typeof overrides.text === 'function') return overrides.text(text);
@@ -67,8 +71,8 @@ export function createFakeResolver(
     } as unknown as MunicipalityResolver;
 }
 
-export function createStandardFakeResolver(): MunicipalityResolver {
-    return createFakeResolver({
+export function createStandardFakeMunicipalityResolver(): MunicipalityResolver {
+    return createFakeMunicipalityResolver({
         text: (raw) => {
             if (!raw) return null;
             const upper = raw.toUpperCase();
@@ -124,6 +128,18 @@ export function createStandardFakeResolver(): MunicipalityResolver {
     });
 }
 
+export function createFakePlaceResolver(
+    resolve: (
+        municipalityCode?: string | null,
+        locationLabel?: string | null,
+    ) => PlaceRef | null = () => null,
+): PlaceResolver {
+    return {
+        init: async () => {},
+        resolve,
+    } as unknown as PlaceResolver;
+}
+
 export type ResolverRow = {
     code: string;
     nameMk: string;
@@ -154,6 +170,38 @@ export function createResolverDb(rows: readonly ResolverRow[]) {
         },
         setCoordinateRows(value: ResolverRow[]) {
             coordinateRows = value;
+        },
+    };
+}
+
+export type PlaceResolverRow = {
+    osmId: string;
+    kind: 'settlement' | 'neighborhood' | 'street';
+    name: string;
+    nameMk: string | null;
+    nameEn: string | null;
+    altNames: string[];
+    municipalityCode: string | null;
+    lng: number;
+    lat: number;
+};
+
+export function createPlaceResolverDb(rows: readonly PlaceResolverRow[]) {
+    let selectCount = 0;
+    const db = {
+        select: () => ({
+            from: () => ({
+                where: () => {
+                    selectCount++;
+                    return Promise.resolve(rows);
+                },
+            }),
+        }),
+    } as unknown as DbOrTx;
+    return {
+        db,
+        get selectCount() {
+            return selectCount;
         },
     };
 }

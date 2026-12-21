@@ -10,14 +10,16 @@ import { OpstinaKrivogastaniStrategy } from '../src/modules/scraping/strategies/
 import { OpstinaOhridStrategy } from '../src/modules/scraping/strategies/opstina-ohrid.strategy.js';
 import { OpstinaStrumicaStrategy } from '../src/modules/scraping/strategies/opstina-strumica.strategy.js';
 import { OpstinaVelesStrategy } from '../src/modules/scraping/strategies/opstina-veles.strategy.js';
+import { hashExternalId } from '../src/modules/scraping/strategies/util/hash.js';
 import { VodovodKumanovoStrategy } from '../src/modules/scraping/strategies/vodovod-kumanovo.strategy.js';
 import { VodovodPrilepStrategy } from '../src/modules/scraping/strategies/vodovod-prilep.strategy.js';
 import { VodovodSkopjeStrategy } from '../src/modules/scraping/strategies/vodovod-skopje.strategy.js';
 import { at, present } from './util/assertions.js';
 import { localCalendarDate, withFrozenClock } from './util/clock.js';
 import {
-    createFakeResolver,
-    createStandardFakeResolver,
+    createFakeMunicipalityResolver,
+    createFakePlaceResolver,
+    createStandardFakeMunicipalityResolver,
 } from './util/fakes.js';
 import { jsonResponse, textResponse, withFetch } from './util/fetch-mock.js';
 import {
@@ -35,7 +37,7 @@ import {
     velesPost,
 } from './util/fixtures.js';
 
-const resolver = createStandardFakeResolver();
+const resolver = createStandardFakeMunicipalityResolver();
 
 // Wall-clock-dependent strategies are frozen at a fixed mid-day instant so
 // "today" in Europe/Skopje never drifts across a midnight boundary mid-test.
@@ -71,6 +73,7 @@ describe('EvnStrategy', () => {
         'http://evn.test',
         '*/30 * * * *',
         resolver,
+        createFakePlaceResolver(),
     );
 
     describe('fetch()', () => {
@@ -150,7 +153,10 @@ describe('EvnStrategy', () => {
                 );
 
                 const second = at(parsed, 1);
-                assert.equal(second.locationLabel, 'Маврово и Ростуша');
+                assert.equal(
+                    second.locationLabel,
+                    'Ростуше, Маврово и Ростуша',
+                );
                 assert.equal(second.municipalityCode, 'MK0060401');
                 assert.equal(second.status, 'scheduled');
                 assert.equal(
@@ -174,7 +180,7 @@ describe('EvnStrategy', () => {
                 const fallbackStrategy = new EvnStrategy(
                     'http://evn.test',
                     '*/30 * * * *',
-                    createFakeResolver({
+                    createFakeMunicipalityResolver({
                         text: (text) => {
                             placeFallbackCalls.push(text ?? '');
                             return text === 'НЕПОЗНАТО-СКОПЈЕ'
@@ -187,6 +193,7 @@ describe('EvnStrategy', () => {
                                 : null;
                         },
                     }),
+                    createFakePlaceResolver(),
                 );
                 const parsed = await fallbackStrategy.parse([
                     {
@@ -220,9 +227,9 @@ describe('EvnStrategy', () => {
                         napNivo: 'НН',
                     },
                 ]);
-                assert.equal(at(parsed, 0).locationLabel, 'Битола');
+                assert.equal(at(parsed, 0).locationLabel, 'ул. Тест, Битола');
                 assert.equal(at(parsed, 0).status, 'ended');
-                assert.equal(at(parsed, 1).locationLabel, 'Велес');
+                assert.equal(at(parsed, 1).locationLabel, 'ул. Тест, Велес');
                 assert.equal(at(parsed, 1).endsAt, null);
                 assert.equal(at(parsed, 1).status, 'ongoing');
                 assert.equal(at(parsed, 2).municipalityCode, 'MK0080901');
@@ -234,6 +241,322 @@ describe('EvnStrategy', () => {
             });
         });
     });
+
+    describe('parse() address extraction', () => {
+        const makeItem = (nasMesto: string, adresa: string) => ({
+            prekinID: '300',
+            kecId: 3,
+            tipPrekin: 'Планирани прекини',
+            nasMesto,
+            adresa,
+            pocetok: new Date('2026-11-18T10:00:00.000Z'),
+            kraj: new Date('2026-11-18T12:00:00.000Z'),
+            napNivo: 'НН',
+        });
+        const parseAddress = (
+            nasMesto: string,
+            adresa: string,
+            placeResolver = createFakePlaceResolver(),
+        ) =>
+            new EvnStrategy(
+                'http://evn.test',
+                '*/30 * * * *',
+                resolver,
+                placeResolver,
+            ).parse([makeItem(nasMesto, adresa)]);
+
+        it('fans out multiple streets into one row per place with distinct externalIds', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'ЦЕНТАР-СКОПЈЕ-ЦЕНТАР',
+                    'БЕЗ НАПОЈУВАЊЕ ЌЕ БИДАТ КОРИСНИЦИТЕ НА УЛ. АТАНАС КАРАТОШО И НА УЛ. ЉУБО ЗДРАВКОВСКИ-ОРЛОВ.',
+                );
+                assert.equal(parsed.length, 2);
+                const first = at(parsed, 0);
+                const second = at(parsed, 1);
+                assert.equal(
+                    first.locationLabel,
+                    'ул. Атанас Каратошо, Центар',
+                );
+                assert.equal(
+                    second.locationLabel,
+                    'ул. Љубо Здравковски-Орлов, Центар',
+                );
+                assert.equal(first.externalId.length, 32);
+                assert.equal(second.externalId.length, 32);
+                assert.notEqual(first.externalId, second.externalId);
+            });
+        });
+
+        it('fans out multiple villages and strips the village prefix', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'БРВЕНИЦА',
+                    'С.РАДИОВЦЕ, С.ЖЕРОВЈАНЕ',
+                );
+                assert.equal(parsed.length, 2);
+                assert.equal(at(parsed, 0).locationLabel, 'Радиовце, Брвеница');
+                assert.equal(
+                    at(parsed, 1).locationLabel,
+                    'Жеровјане, Брвеница',
+                );
+                assert.notEqual(
+                    at(parsed, 0).externalId,
+                    at(parsed, 1).externalId,
+                );
+            });
+        });
+
+        it('keeps numbered streets while stripping bare and dotted house numbers', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const numbered = await parseAddress('ТЕТОВО', 'ДЕЛ ОД УЛ.146');
+                assert.equal(numbered.length, 1);
+                assert.equal(at(numbered, 0).locationLabel, 'ул. 146, Тетово');
+
+                const boulevard = await parseAddress(
+                    'АЕРОДРОМ-СКОПЈЕ-АЕРОДРОМ',
+                    'БУЛЕВАР 3-ТА МАКЕДОНСКА БРИГАДА 47',
+                );
+                assert.equal(boulevard.length, 1);
+                assert.equal(
+                    at(boulevard, 0).locationLabel,
+                    'булевар 3-та Македонска Бригада, Аеродром',
+                );
+            });
+        });
+
+        it('drops qualifiers, parentheticals and explicit house numbers', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const qualifier = await parseAddress(
+                    'КИЧЕВО',
+                    'УЛ.ХРИСТО ТАТАРЧЕВ СО ПОДУЛИЦИ 1,3,5',
+                );
+                assert.equal(qualifier.length, 1);
+                assert.equal(
+                    at(qualifier, 0).locationLabel,
+                    'ул. Христо Татарчев, Кичево',
+                );
+
+                const parenthetical = await parseAddress(
+                    'КИЧЕВО',
+                    'УЛ.ОРЦЕ НИКОЛОВ БР.135 (САМО ЗГРАДАТА)',
+                );
+                assert.equal(parenthetical.length, 1);
+                assert.equal(
+                    at(parenthetical, 0).locationLabel,
+                    'ул. Орце Николов, Кичево',
+                );
+
+                const parentheticalWithoutHouseNumber = await parseAddress(
+                    'КИЧЕВО',
+                    'УЛ. ОРЦЕ НИКОЛОВ 12 (САМО ЗГРАДАТА)',
+                );
+                assert.equal(parentheticalWithoutHouseNumber.length, 1);
+                assert.equal(
+                    at(parentheticalWithoutHouseNumber, 0).locationLabel,
+                    'ул. Орце Николов, Кичево',
+                );
+            });
+        });
+
+        it('collapses village names equal to the municipality and falls back on landmarks', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const selfVillage = await parseAddress(
+                    'БОГОВИЊЕ',
+                    'БЕЗ НАПОЈУВАЊЕ ДЕЛ ОД С.БОГОВИЊЕ',
+                );
+                assert.equal(selfVillage.length, 1);
+                assert.equal(at(selfVillage, 0).locationLabel, 'Боговиње');
+
+                const landmark = await parseAddress(
+                    'БОГОВИЊЕ',
+                    'ОБЈЕКТ НА БП МУАМЕТ',
+                );
+                assert.equal(landmark.length, 1);
+                assert.equal(at(landmark, 0).locationLabel, 'Боговиње');
+            });
+        });
+
+        it('resolves each extracted location through PlaceResolver', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const calls: string[] = [];
+                const parsed = await parseAddress(
+                    'БИТОЛА',
+                    'ул. Тест',
+                    createFakePlaceResolver((_code, label) => {
+                        calls.push(label ?? '');
+                        return label === 'ул. Тест, Битола'
+                            ? {
+                                  osmId: 'way/1',
+                                  kind: 'street',
+                                  name: 'Тест',
+                                  lng: 21.3,
+                                  lat: 41.1,
+                              }
+                            : null;
+                    }),
+                );
+                assert.ok(calls.includes('ул. Тест, Битола'));
+                assert.equal(parsed.length, 1);
+                assert.equal(at(parsed, 0).geom, 'SRID=4326;POINT(21.3 41.1)');
+            });
+        });
+
+        it('splits и-joined streets when the connector is дел од', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'КРИВА ПАЛАНКА',
+                    'УЛ. ПАРТИЗАНСКА И ДЕЛ ОД УЛ.МОША ПИЈАДЕ',
+                );
+                assert.equal(parsed.length, 2);
+                const first = at(parsed, 0);
+                const second = at(parsed, 1);
+                assert.equal(
+                    first.locationLabel,
+                    'ул. Партизанска, Крива Паланка',
+                );
+                assert.equal(
+                    second.locationLabel,
+                    'ул. Моша Пијаде, Крива Паланка',
+                );
+                assert.notEqual(first.externalId, second.externalId);
+            });
+        });
+
+        it('keeps a trailing dot on a numbered street and spaces св.', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const numbered = await parseAddress('ТЕТОВО', 'УЛ.146.');
+                assert.equal(numbered.length, 1);
+                assert.equal(at(numbered, 0).locationLabel, 'ул. 146, Тетово');
+
+                const spaced = await parseAddress(
+                    'КРИВА ПАЛАНКА',
+                    'УЛ.СВ.ЈОАКИМ ОСОГОВСКИ',
+                );
+                assert.equal(spaced.length, 1);
+                assert.equal(
+                    at(spaced, 0).locationLabel,
+                    'ул. Св. Јоаким Осоговски, Крива Паланка',
+                );
+            });
+        });
+
+        it('fans out unprefixed comma-separated street lists', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const list = await parseAddress(
+                    'КРИВА ПАЛАНКА',
+                    'УЛ. РАМПО СТОЈАНОСКИ, ДИНАРА, ЈОРДАН ЈРАБУЛОСКИ',
+                );
+                assert.equal(list.length, 3);
+                const labels = [
+                    'ул. Рампо Стојаноски, Крива Паланка',
+                    'ул. Динара, Крива Паланка',
+                    'ул. Јордан Јрабулоски, Крива Паланка',
+                ];
+                for (const [index, label] of labels.entries()) {
+                    assert.equal(at(list, index).locationLabel, label);
+                }
+
+                const delOd = await parseAddress(
+                    'КРИВА ПАЛАНКА',
+                    'УЛ. МИТКО ЦВЕТАНОСКИ, ДЕЛ ОД ПИРИНСКА',
+                );
+                assert.equal(delOd.length, 2);
+                assert.equal(
+                    at(delOd, 0).locationLabel,
+                    'ул. Митко Цветаноски, Крива Паланка',
+                );
+                assert.equal(
+                    at(delOd, 1).locationLabel,
+                    'ул. Пиринска, Крива Паланка',
+                );
+            });
+        });
+
+        it('parses embedded prefixed streets in unprefixed segments without mangling or dropping them', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const expected = [
+                    'ул. Партизанска, Крива Паланка',
+                    'ул. Моша Пијаде, Крива Паланка',
+                ];
+                const delOd = await parseAddress(
+                    'КРИВА ПАЛАНКА',
+                    'УЛ. ПАРТИЗАНСКА, ДЕЛ ОД УЛ.МОША ПИЈАДЕ',
+                );
+                assert.equal(delOd.length, 2);
+                assert.deepEqual(
+                    delOd.map((row) => row.locationLabel),
+                    expected,
+                );
+                assert.notEqual(
+                    at(delOd, 0).externalId,
+                    at(delOd, 1).externalId,
+                );
+
+                const andOn = await parseAddress(
+                    'КРИВА ПАЛАНКА',
+                    'УЛ. ПАРТИЗАНСКА, И НА УЛ.МОША ПИЈАДЕ',
+                );
+                assert.equal(andOn.length, 2);
+                assert.deepEqual(
+                    andOn.map((row) => row.locationLabel),
+                    expected,
+                );
+                assert.notEqual(
+                    at(andOn, 0).externalId,
+                    at(andOn, 1).externalId,
+                );
+
+                const skipped = await parseAddress(
+                    'ЦЕНТАР-СКОПЈЕ-ЦЕНТАР',
+                    'УЛ. ГЕОРГИ СКРИЖЕВСКИ, ОБЈЕКТИТЕ ОКОЛУ ЗУР МАРКЕТ',
+                );
+                assert.equal(skipped.length, 1);
+                assert.equal(
+                    at(skipped, 0).locationLabel,
+                    'ул. Георги Скрижевски, Центар',
+                );
+            });
+        });
+
+        it('does not fan out house numbers or prose after a street list', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const houseNumbers = await parseAddress(
+                    'ЦЕНТАР-СКОПЈЕ-ЦЕНТАР',
+                    'УЛ. ГЕОРГИ СКРИЖЕВСКИ БР.7А, БР.9',
+                );
+                assert.equal(houseNumbers.length, 1);
+                assert.equal(
+                    at(houseNumbers, 0).locationLabel,
+                    'ул. Георги Скрижевски, Центар',
+                );
+
+                const prose = await parseAddress(
+                    'АЕРОДРОМ-СКОПЈЕ-АЕРОДРОМ',
+                    'ДЕЛ ОД УЛИЦА МИТЕ БОГОЕВСКИ, ОБЈЕКТИТЕ ОКОЛУ ЗУР МАРКЕТ',
+                );
+                assert.equal(prose.length, 1);
+                assert.equal(
+                    at(prose, 0).locationLabel,
+                    'улица Мите Богоевски, Аеродром',
+                );
+            });
+        });
+
+        it('does not double-prefix duplicate prefixed streets inside a street list', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'ПРИЛЕП',
+                    'УЛ. ПАРТИЗАНСКА, ДЕЛ ОД УЛ. ПАРТИЗАНСКА',
+                );
+                assert.equal(parsed.length, 1);
+                assert.equal(
+                    at(parsed, 0).locationLabel,
+                    'ул. Партизанска, Прилеп',
+                );
+            });
+        });
+    });
 });
 
 describe('VodovodSkopjeStrategy', () => {
@@ -241,6 +564,7 @@ describe('VodovodSkopjeStrategy', () => {
         'http://vodovod.test',
         '*/30 * * * *',
         resolver,
+        createFakePlaceResolver(),
     );
 
     describe('fetch()', () => {
@@ -418,7 +742,7 @@ describe('VodovodSkopjeStrategy', () => {
                 const coordinateStrategy = new VodovodSkopjeStrategy(
                     'http://vodovod.test',
                     '*/30 * * * *',
-                    createFakeResolver({
+                    createFakeMunicipalityResolver({
                         text: () => null,
                         coords: {
                             code: 'MK0080907',
@@ -427,6 +751,7 @@ describe('VodovodSkopjeStrategy', () => {
                             regionCode: 'MK008',
                         },
                     }),
+                    createFakePlaceResolver(),
                 );
                 const coordinateReport = at(
                     await coordinateStrategy.parse([
@@ -447,6 +772,7 @@ describe('VodovodKumanovoStrategy', () => {
     const strategy = new VodovodKumanovoStrategy(
         'https://vodovod-kumanovo.test/wp-json/wp/v2/posts',
         '*/30 * * * *',
+        createFakePlaceResolver(),
     );
 
     describe('fetch()', () => {
@@ -642,6 +968,93 @@ describe('VodovodKumanovoStrategy', () => {
                 );
             });
         });
+
+        it('fans out split multi-location items while keeping single-location ids', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const singleItem =
+                    'ул. Св. Кирил и Методиј – дефект на водоводна мрежа.';
+                const raw = [
+                    {
+                        id: 8020,
+                        date: `${localCalendarDate(new Date())}T07:00:00`,
+                        link: 'https://vodovod-kumanovo.com.mk/post-8020/',
+                        title: { rendered: 'Дефекти' },
+                        content: {
+                            rendered: [
+                                '<ul>',
+                                '<li>ул. 316 бр. 7 и бул. МУБ – дефект на водоводна мрежа.</li>',
+                                `<li>${singleItem}</li>`,
+                                '<li>ул. Козјачка, нас. Вера Которка – дефект на водоводна мрежа.</li>',
+                                '</ul>',
+                            ].join('\n'),
+                        },
+                    },
+                ];
+
+                const parsed = await strategy.parse(raw);
+                assert.equal(parsed.length, 4);
+
+                const street = at(parsed, 0);
+                assert.equal(street.title, 'Дефект: ул. 316 бр. 7');
+                assert.equal(street.locationLabel, 'ул. 316 бр. 7, Куманово');
+                assert.equal(
+                    street.description,
+                    'ул. 316 бр. 7 – дефект на водоводна мрежа.',
+                );
+                assert.equal(
+                    street.externalId,
+                    hashExternalId(
+                        8020,
+                        'ул. 316 бр. 7 и бул. муб – дефект на водоводна мрежа',
+                        'ул. 316 бр. 7',
+                    ),
+                );
+
+                const boulevard = at(parsed, 1);
+                assert.equal(boulevard.title, 'Дефект: бул. МУБ');
+                assert.equal(boulevard.locationLabel, 'бул. МУБ, Куманово');
+                assert.equal(
+                    boulevard.description,
+                    'бул. МУБ – дефект на водоводна мрежа.',
+                );
+                assert.equal(
+                    boulevard.externalId,
+                    hashExternalId(
+                        8020,
+                        'ул. 316 бр. 7 и бул. муб – дефект на водоводна мрежа',
+                        'бул. муб',
+                    ),
+                );
+                assert.notEqual(street.externalId, boulevard.externalId);
+
+                const single = at(parsed, 2);
+                assert.equal(single.title, 'Дефект: ул. Св. Кирил и Методиј');
+                assert.equal(
+                    single.locationLabel,
+                    'ул. Св. Кирил и Методиј, Куманово',
+                );
+                assert.equal(
+                    single.externalId,
+                    hashExternalId(
+                        8020,
+                        singleItem.replace(/\.$/u, '').toLowerCase(),
+                    ),
+                );
+
+                const withNeighborhood = at(parsed, 3);
+                assert.equal(
+                    withNeighborhood.locationLabel,
+                    'ул. Козјачка, нас. Вера Которка, Куманово',
+                );
+                assert.equal(
+                    withNeighborhood.externalId,
+                    hashExternalId(
+                        8020,
+                        'ул. козјачка, нас. вера которка – дефект на водоводна мрежа',
+                    ),
+                );
+            });
+        });
     });
 });
 
@@ -649,6 +1062,7 @@ describe('VodovodPrilepStrategy', () => {
     const strategy = new VodovodPrilepStrategy(
         'https://vodovod-prilep.test/wp-json/wp/v2/posts',
         '*/30 * * * *',
+        createFakePlaceResolver(),
     );
 
     describe('fetch()', () => {
@@ -858,6 +1272,7 @@ describe('OpstinaVelesStrategy', () => {
     const strategy = new OpstinaVelesStrategy(
         'https://veles.test/wp-json/wp/v2/posts',
         '*/30 * * * *',
+        createFakePlaceResolver(),
     );
 
     describe('fetch()', () => {
@@ -1219,7 +1634,7 @@ describe('OpstinaVelesStrategy', () => {
                         },
                     },
                 ]);
-                assert.equal(waterParsed.length, 2);
+                assert.equal(waterParsed.length, 3);
 
                 const svStreet = at(waterParsed, 0);
                 assert.equal(
@@ -1231,12 +1646,31 @@ describe('OpstinaVelesStrategy', () => {
                     'ул. Св. Кирил и Методиј, Велес',
                 );
                 assert.equal(svStreet.status, 'ongoing');
+                assert.equal(svStreet.externalId, hashExternalId(5061));
 
-                const villages = at(waterParsed, 1);
+                const ivankovci = at(waterParsed, 1);
+                assert.equal(ivankovci.locationLabel, 'Иванковци, Велес');
                 assert.equal(
-                    villages.locationLabel,
-                    'Иванковци и Кумарино, Велес',
+                    ivankovci.title,
+                    'Реконструкција на водоводна мрежа: Иванковци',
                 );
+                assert.equal(
+                    ivankovci.externalId,
+                    hashExternalId(5062, 'иванковци'),
+                );
+
+                const kumarino = at(waterParsed, 2);
+                assert.equal(kumarino.locationLabel, 'Кумарино, Велес');
+                assert.equal(
+                    kumarino.title,
+                    'Реконструкција на водоводна мрежа: Кумарино',
+                );
+                assert.equal(
+                    kumarino.externalId,
+                    hashExternalId(5062, 'кумарино'),
+                );
+                assert.notEqual(ivankovci.externalId, kumarino.externalId);
+
                 assert.deepEqual(Object.keys(svStreet.rawPayload).sort(), [
                     'date',
                     'dateGmt',
@@ -1630,6 +2064,7 @@ describe('OpstinaDebrcaStrategy', () => {
     const strategy = new OpstinaDebrcaStrategy(
         'https://debrca.test/wp-json/wp/v2/posts',
         '*/30 * * * *',
+        createFakePlaceResolver(),
     );
 
     describe('fetch()', () => {
@@ -1690,7 +2125,7 @@ describe('OpstinaDebrcaStrategy', () => {
                         },
                     },
                 ]);
-                assert.equal(parsed.length, 3);
+                assert.equal(parsed.length, 10);
 
                 for (const report of parsed) {
                     assert.equal(report.source, 'opstina-debrca');
@@ -1699,21 +2134,26 @@ describe('OpstinaDebrcaStrategy', () => {
                     assert.equal(report.status, 'ongoing');
                     assert.equal(report.endsAt, null);
                 }
+                assert.equal(
+                    new Set(parsed.map((report) => report.externalId)).size,
+                    parsed.length,
+                );
 
                 const turbidity = at(parsed, 0);
                 assert.equal(turbidity.externalId.length, 32);
                 assert.equal(
+                    turbidity.externalId,
+                    hashExternalId(10378, 'арбиново'),
+                );
+                assert.equal(
                     turbidity.title,
-                    'Забрана за вода за пиење: Арбиново и Слатински Чифлик',
+                    'Забрана за вода за пиење: Арбиново',
                 );
                 assert.equal(
                     turbidity.rawPayload.title,
                     'Известување до населени места Арбиново и Слатински Чифлик за заматеност за водата за пиење',
                 );
-                assert.equal(
-                    turbidity.locationLabel,
-                    'Арбиново и Слатински Чифлик, Дебрца',
-                );
+                assert.equal(turbidity.locationLabel, 'Арбиново, Дебрца');
                 assert.equal(
                     turbidity.startsAt?.toISOString(),
                     '2026-11-17T14:12:05.000Z',
@@ -1728,7 +2168,26 @@ describe('OpstinaDebrcaStrategy', () => {
                     'title',
                 ]);
 
-                const trebenishta = at(parsed, 1);
+                const slatinskiChiflik = at(parsed, 1);
+                assert.equal(
+                    slatinskiChiflik.title,
+                    'Забрана за вода за пиење: Слатински Чифлик',
+                );
+                assert.equal(
+                    slatinskiChiflik.locationLabel,
+                    'Слатински Чифлик, Дебрца',
+                );
+                assert.equal(
+                    slatinskiChiflik.externalId,
+                    hashExternalId(10378, 'слатински чифлик'),
+                );
+                assert.notEqual(
+                    slatinskiChiflik.externalId,
+                    turbidity.externalId,
+                );
+
+                const trebenishta = at(parsed, 2);
+                assert.equal(trebenishta.externalId, hashExternalId(10306));
                 assert.equal(
                     trebenishta.title,
                     'Забрана за вода за пиење: Требеништа',
@@ -1739,15 +2198,27 @@ describe('OpstinaDebrcaStrategy', () => {
                     'Известување Поради појава на матност во водоводната мрежа во с.Требеништа водата да не се користи за пиење до стабилизирање на состојбата.',
                 );
 
-                const belchishta = at(parsed, 2);
-                assert.equal(
-                    belchishta.title,
-                    'Забрана за вода за пиење: Белчишта, Ботун, Лешани, Ново Село, Долно и Горно Средорече и Грко Поле',
-                );
-                assert.equal(
-                    belchishta.locationLabel,
-                    'Белчишта, Ботун, Лешани, Ново Село, Долно и Горно Средорече и Грко Поле, Дебрца',
-                );
+                const belchishtaVillages = [
+                    'Белчишта',
+                    'Ботун',
+                    'Лешани',
+                    'Ново Село',
+                    'Долно Средорече',
+                    'Горно Средорече',
+                    'Грко Поле',
+                ];
+                for (const [index, village] of belchishtaVillages.entries()) {
+                    const row = at(parsed, 3 + index);
+                    assert.equal(
+                        row.title,
+                        `Забрана за вода за пиење: ${village}`,
+                    );
+                    assert.equal(row.locationLabel, `${village}, Дебрца`);
+                    assert.equal(
+                        row.externalId,
+                        hashExternalId(10266, village.toLowerCase()),
+                    );
+                }
             });
         });
 
@@ -1769,22 +2240,46 @@ describe('OpstinaDebrcaStrategy', () => {
                         },
                     },
                 ]);
-                assert.equal(parsed.length, 1);
+                assert.equal(parsed.length, 5);
 
                 const outage = at(parsed, 0);
                 assert.equal(outage.status, 'ongoing');
                 assert.equal(outage.endsAt, null);
                 assert.equal(
                     outage.title,
-                    'Прекин во водоснабдувањето: Подмоље, Оровник, Горенци, Требеништа и Волино',
+                    'Прекин во водоснабдувањето: Подмоље',
                 );
+                assert.equal(outage.locationLabel, 'Подмоље, Дебрца');
                 assert.equal(
-                    outage.locationLabel,
-                    'Подмоље, Оровник, Горенци, Требеништа и Волино, Дебрца',
+                    outage.externalId,
+                    hashExternalId(10298, 'подмоље'),
                 );
                 assert.equal(
                     outage.description,
                     'Се известуваат жителите на с.Подмоље, с.Оровник, с.Горенци, с.Требеништа и с.Волино дека поради дефект на водоводна цевка ф315 ќе има намален притисок и прекин на водоснабдувањето.',
+                );
+                const outageVillages = [
+                    'Подмоље',
+                    'Оровник',
+                    'Горенци',
+                    'Требеништа',
+                    'Волино',
+                ];
+                for (const [index, village] of outageVillages.entries()) {
+                    const row = at(parsed, index);
+                    assert.equal(
+                        row.title,
+                        `Прекин во водоснабдувањето: ${village}`,
+                    );
+                    assert.equal(row.locationLabel, `${village}, Дебрца`);
+                    assert.equal(
+                        row.externalId,
+                        hashExternalId(10298, village.toLowerCase()),
+                    );
+                }
+                assert.equal(
+                    new Set(parsed.map((row) => row.externalId)).size,
+                    parsed.length,
                 );
             });
         });
@@ -1807,19 +2302,16 @@ describe('OpstinaDebrcaStrategy', () => {
                         },
                     },
                 ]);
-                assert.equal(parsed.length, 1);
+                assert.equal(parsed.length, 6);
 
                 const verdict = at(parsed, 0);
                 assert.equal(verdict.status, 'omitted');
                 assert.equal(verdict.endsAt, null);
                 assert.equal(
                     verdict.title,
-                    'Водата е безбедна за пиење: Волино, Горенци, Мешеишта, Оровник, Подмоље и Требеништа',
+                    'Водата е безбедна за пиење: Волино',
                 );
-                assert.equal(
-                    verdict.locationLabel,
-                    'Волино, Горенци, Мешеишта, Оровник, Подмоље и Требеништа, Дебрца',
-                );
+                assert.equal(verdict.locationLabel, 'Волино, Дебрца');
                 assert.doesNotMatch(present(verdict.description), /\.pdf/iu);
                 assert.doesNotMatch(
                     present(verdict.description),
@@ -1828,6 +2320,31 @@ describe('OpstinaDebrcaStrategy', () => {
                 assert.match(
                     present(verdict.description),
                     /здравствено исправна и безбедна за консумирање\.$/,
+                );
+                const verdictVillages = [
+                    'Волино',
+                    'Горенци',
+                    'Мешеишта',
+                    'Оровник',
+                    'Подмоље',
+                    'Требеништа',
+                ];
+                for (const [index, village] of verdictVillages.entries()) {
+                    const row = at(parsed, index);
+                    assert.equal(row.status, 'omitted');
+                    assert.equal(
+                        row.title,
+                        `Водата е безбедна за пиење: ${village}`,
+                    );
+                    assert.equal(row.locationLabel, `${village}, Дебрца`);
+                    assert.equal(
+                        row.externalId,
+                        hashExternalId(10336, village.toLowerCase()),
+                    );
+                }
+                assert.equal(
+                    new Set(parsed.map((row) => row.externalId)).size,
+                    parsed.length,
                 );
             });
         });
@@ -2498,6 +3015,7 @@ describe('OpstinaIlindenStrategy', () => {
     const strategy = new OpstinaIlindenStrategy(
         'https://ilinden.test/wp-json/wp/v2/posts',
         '*/30 * * * *',
+        createFakePlaceResolver(),
     );
 
     const water3553 = {
@@ -2566,24 +3084,25 @@ describe('OpstinaIlindenStrategy', () => {
         it('maps post 3785 onto a full-day ended water report', async () => {
             await withFrozenClock(frozenNow, async () => {
                 const parsed = await strategy.parse([ilindenPost]);
-                assert.equal(parsed.length, 1);
+                assert.equal(parsed.length, 2);
 
                 const report = at(parsed, 0);
                 assert.equal(report.source, 'opstina-ilinden');
                 assert.equal(report.category, 'water');
                 assert.equal(report.status, 'ended');
                 assert.equal(report.municipalityCode, 'MK0080700');
-                assert.equal(
-                    report.locationLabel,
-                    'Илинден и Пуста Кула, Илинден',
-                );
+                assert.equal(report.locationLabel, 'Илинден');
                 assert.equal(
                     report.title,
-                    'Прекин во водоснабдувањето: Илинден и Пуста Кула',
+                    'Прекин во водоснабдувањето: Илинден',
                 );
                 assert.equal(
                     report.rawPayload.title,
                     'ИЗВЕСТУВАЊЕ ЗА ПРЕКИН ВО ВОДОСНАБДУВАЊЕ',
+                );
+                assert.equal(
+                    report.externalId,
+                    hashExternalId(3785, 'илинден'),
                 );
                 assert.equal(
                     report.startsAt?.toISOString(),
@@ -2593,31 +3112,55 @@ describe('OpstinaIlindenStrategy', () => {
                     report.endsAt?.toISOString(),
                     '2026-08-19T21:59:59.999Z',
                 );
+
+                const pustaKula = at(parsed, 1);
+                assert.equal(pustaKula.locationLabel, 'Пуста Кула, Илинден');
+                assert.equal(
+                    pustaKula.title,
+                    'Прекин во водоснабдувањето: Пуста Кула',
+                );
+                assert.equal(
+                    pustaKula.externalId,
+                    hashExternalId(3785, 'пуста кула'),
+                );
+                assert.notEqual(pustaKula.externalId, report.externalId);
             });
         });
 
-        it('parses a timed single-day window and a settlement list', async () => {
+        it('parses a timed single-day window and fans out a settlement list', async () => {
             await withFrozenClock(frozenNow, async () => {
                 const parsed = await strategy.parse([water3553]);
-                assert.equal(parsed.length, 1);
-
-                const report = at(parsed, 0);
-                assert.equal(report.status, 'ended');
+                assert.equal(parsed.length, 4);
+                const villages = [
+                    'Миладиновци',
+                    'Бујковци',
+                    'Текија',
+                    'Дељадровци',
+                ];
+                for (const [index, village] of villages.entries()) {
+                    const row = at(parsed, index);
+                    assert.equal(row.status, 'ended');
+                    assert.equal(row.locationLabel, `${village}, Илинден`);
+                    assert.equal(
+                        row.title,
+                        `Прекин во водоснабдувањето: ${village}`,
+                    );
+                    assert.equal(
+                        row.externalId,
+                        hashExternalId(3553, village.toLowerCase()),
+                    );
+                    assert.equal(
+                        row.startsAt?.toISOString(),
+                        '2026-07-30T03:00:00.000Z',
+                    );
+                    assert.equal(
+                        row.endsAt?.toISOString(),
+                        '2026-07-30T18:00:00.000Z',
+                    );
+                }
                 assert.equal(
-                    report.locationLabel,
-                    'Миладиновци, Бујковци, Текија и Дељадровци, Илинден',
-                );
-                assert.equal(
-                    report.title,
-                    'Прекин во водоснабдувањето: Миладиновци, Бујковци, Текија и Дељадровци',
-                );
-                assert.equal(
-                    report.startsAt?.toISOString(),
-                    '2026-07-30T03:00:00.000Z',
-                );
-                assert.equal(
-                    report.endsAt?.toISOString(),
-                    '2026-07-30T18:00:00.000Z',
+                    new Set(parsed.map((row) => row.externalId)).size,
+                    parsed.length,
                 );
             });
         });
@@ -2633,6 +3176,7 @@ describe('OpstinaIlindenStrategy', () => {
                 assert.equal(report.status, 'ended');
                 assert.equal(report.locationLabel, 'Илинден');
                 assert.equal(report.title, 'Реконструкција на улица: Илинден');
+                assert.equal(report.externalId, hashExternalId(4244));
                 assert.equal(
                     report.startsAt?.toISOString(),
                     '2026-09-30T22:00:00.000Z',
@@ -2737,13 +3281,13 @@ describe('OpstinaIlindenStrategy', () => {
         it('emits both a water and a road report from one payload', async () => {
             await withFrozenClock(frozenNow, async () => {
                 const parsed = await strategy.parse([ilindenPost, road4244]);
-                assert.equal(parsed.length, 2);
+                assert.equal(parsed.length, 3);
 
                 const water = at(parsed, 0);
                 assert.equal(water.source, 'opstina-ilinden');
                 assert.equal(water.category, 'water');
 
-                const road = at(parsed, 1);
+                const road = at(parsed, 2);
                 assert.equal(road.source, 'opstina-ilinden');
                 assert.equal(road.category, 'road');
             });
@@ -2859,6 +3403,7 @@ describe('OpstinaOhridStrategy', () => {
     const strategy = new OpstinaOhridStrategy(
         'https://ohrid.test/wp-json/wp/v2/posts?categories=10',
         '*/30 * * * *',
+        createFakePlaceResolver(),
     );
 
     const makePost = (
@@ -2921,7 +3466,7 @@ describe('OpstinaOhridStrategy', () => {
         it('maps the historical and fresh bans onto municipality-pinned open-ended reports', async () => {
             await withFrozenClock(frozenNow, async () => {
                 const parsed = await strategy.parse([openicaPost, ohridPost]);
-                assert.equal(parsed.length, 2);
+                assert.equal(parsed.length, 3);
 
                 const fresh = at(parsed, 0);
                 assert.equal(fresh.source, 'opstina-ohrid');
@@ -2931,6 +3476,7 @@ describe('OpstinaOhridStrategy', () => {
                 assert.equal(fresh.endsAt, null);
                 assert.equal(fresh.locationLabel, 'Опеница, Охрид');
                 assert.equal(fresh.title, 'Забрана за вода за пиење: Опеница');
+                assert.equal(fresh.externalId, hashExternalId(46627));
                 assert.equal(
                     fresh.rawPayload.title,
                     'ЗАБРАНА ЗА КОРИСТЕЊЕ НА ВОДАТА ВО ОПЕНИЦА',
@@ -2940,25 +3486,35 @@ describe('OpstinaOhridStrategy', () => {
                     '2026-11-12T16:20:14.000Z',
                 );
 
-                const historical = at(parsed, 1);
-                assert.equal(historical.status, 'ended');
-                assert.equal(historical.endsAt, null);
-                assert.equal(historical.municipalityCode, 'MK0031000');
+                for (const [index, village] of [
+                    'Елшани',
+                    'Велестово',
+                ].entries()) {
+                    const historical = at(parsed, 1 + index);
+                    assert.equal(historical.status, 'ended');
+                    assert.equal(historical.endsAt, null);
+                    assert.equal(historical.municipalityCode, 'MK0031000');
+                    assert.equal(historical.locationLabel, `${village}, Охрид`);
+                    assert.equal(
+                        historical.title,
+                        `Забрана за вода за пиење: ${village}`,
+                    );
+                    assert.equal(
+                        historical.externalId,
+                        hashExternalId(44410, village.toLowerCase()),
+                    );
+                    assert.equal(
+                        historical.rawPayload.title,
+                        'ЗАБРАНА ЗА КОРИСТЕЊЕ НА ИЗВОРСКА ВОДА ЗА ПИЕЊЕ ВО ЕЛШАНИ И ВЕЛЕСТОВО',
+                    );
+                    assert.equal(
+                        historical.startsAt?.toISOString(),
+                        '2026-07-29T08:57:17.000Z',
+                    );
+                }
                 assert.equal(
-                    historical.locationLabel,
-                    'Елшани и Велестово, Охрид',
-                );
-                assert.equal(
-                    historical.title,
-                    'Забрана за вода за пиење: Елшани и Велестово',
-                );
-                assert.equal(
-                    historical.rawPayload.title,
-                    'ЗАБРАНА ЗА КОРИСТЕЊЕ НА ИЗВОРСКА ВОДА ЗА ПИЕЊЕ ВО ЕЛШАНИ И ВЕЛЕСТОВО',
-                );
-                assert.equal(
-                    historical.startsAt?.toISOString(),
-                    '2026-07-29T08:57:17.000Z',
+                    new Set(parsed.map((row) => row.externalId)).size,
+                    parsed.length,
                 );
             });
         });
@@ -3060,18 +3616,19 @@ describe('OpstinaOhridStrategy', () => {
         it('strips Elementor chrome and caps descriptions at two sentences', async () => {
             await withFrozenClock(frozenNow, async () => {
                 const parsed = await strategy.parse([ohridPost]);
-                assert.equal(parsed.length, 1);
+                assert.equal(parsed.length, 2);
 
-                const report = at(parsed, 0);
-                assert.equal(
-                    report.description,
-                    'По извршените анализи на ЈЗУ "Центар за јавно здравје Охрид" од изворите во селата Елшани и Велестово, донесено е решение со кое се забранува водата да се користи за пиење. Лабораториските анализи покажеле присуство на Е.coli и Колиформни бактерии.',
-                );
-                assert.doesNotMatch(
-                    present(report.description),
-                    /<svg|<h2|&nbsp;|&#8220;|\u00a0|Најнови објави|јули 29/u,
-                );
-                assert.ok(present(report.description).endsWith('.'));
+                for (const report of parsed) {
+                    assert.equal(
+                        report.description,
+                        'По извршените анализи на ЈЗУ "Центар за јавно здравје Охрид" од изворите во селата Елшани и Велестово, донесено е решение со кое се забранува водата да се користи за пиење. Лабораториските анализи покажеле присуство на Е.coli и Колиформни бактерии.',
+                    );
+                    assert.doesNotMatch(
+                        present(report.description),
+                        /<svg|<h2|&nbsp;|&#8220;|\u00a0|Најнови објави|јули 29/u,
+                    );
+                    assert.ok(present(report.description).endsWith('.'));
+                }
             });
         });
 
@@ -3116,6 +3673,7 @@ describe('OpstinaOhridStrategy', () => {
                 assert.equal(report.category, 'road');
                 assert.equal(report.status, 'ended');
                 assert.equal(report.municipalityCode, 'MK0031000');
+                assert.equal(report.externalId, hashExternalId(45514));
                 assert.equal(
                     report.title,
                     'Времен режим на сообраќај: улица „7-ми Ноември“',
@@ -3431,6 +3989,7 @@ describe('OpstinaStrumicaStrategy', () => {
     const strategy = new OpstinaStrumicaStrategy(
         'https://strumica.test/wp-json/wp/v2/posts?search=%D0%B2%D0%BE%D0%B4%D0%B0&per_page=20',
         '*/30 * * * *',
+        createFakePlaceResolver(),
     );
 
     describe('fetch()', () => {
@@ -3571,26 +4130,41 @@ describe('OpstinaStrumicaStrategy', () => {
                 new Date('2026-09-20T12:00:00.000Z'),
                 async () => {
                     const parsed = await strategy.parse([villageBanPost]);
-                    assert.equal(parsed.length, 1);
+                    assert.equal(parsed.length, 4);
 
-                    const report = at(parsed, 0);
-                    assert.equal(report.source, 'opstina-strumica');
-                    assert.equal(report.category, 'water');
-                    assert.equal(report.municipalityCode, 'MK0041000');
-                    assert.equal(report.status, 'ongoing');
-                    assert.equal(report.endsAt, null);
+                    for (const [index, village] of [
+                        'Рич',
+                        'Попчево',
+                        'Белотино',
+                        'Вељуса',
+                    ].entries()) {
+                        const report = at(parsed, index);
+                        assert.equal(report.source, 'opstina-strumica');
+                        assert.equal(report.category, 'water');
+                        assert.equal(report.municipalityCode, 'MK0041000');
+                        assert.equal(report.status, 'ongoing');
+                        assert.equal(report.endsAt, null);
+                        assert.equal(
+                            report.startsAt?.toISOString(),
+                            '2026-09-17T19:04:16.000Z',
+                        );
+                        assert.equal(report.externalId.length, 32);
+                        assert.equal(
+                            report.externalId,
+                            hashExternalId(5253, village.toLowerCase()),
+                        );
+                        assert.equal(
+                            report.title,
+                            `Забрана за вода за пиење: ${village}`,
+                        );
+                        assert.equal(
+                            report.locationLabel,
+                            `${village}, Струмица`,
+                        );
+                    }
                     assert.equal(
-                        report.startsAt?.toISOString(),
-                        '2026-09-17T19:04:16.000Z',
-                    );
-                    assert.equal(report.externalId.length, 32);
-                    assert.equal(
-                        report.title,
-                        'Забрана за вода за пиење: Рич, Попчево, Белотино и Вељуса',
-                    );
-                    assert.equal(
-                        report.locationLabel,
-                        'Рич, Попчево, Белотино и Вељуса, Струмица',
+                        new Set(parsed.map((row) => row.externalId)).size,
+                        parsed.length,
                     );
                 },
             );
@@ -3611,6 +4185,7 @@ describe('OpstinaStrumicaStrategy', () => {
                         'Прекин во водоснабдувањето: Раборци',
                     );
                     assert.equal(report.locationLabel, 'Раборци, Струмица');
+                    assert.equal(report.externalId, hashExternalId(5199));
                 },
             );
         });
@@ -3780,6 +4355,7 @@ describe('OpstinaStrumicaStrategy', () => {
 
                     const ban = at(parsed, 0);
                     assert.equal(ban.status, 'ended');
+                    assert.equal(ban.externalId, hashExternalId(5307));
                     assert.equal(
                         present(ban.endsAt).getTime(),
                         new Date('2026-10-22T08:45:51.000Z').getTime(),
@@ -3800,12 +4376,14 @@ describe('OpstinaStrumicaStrategy', () => {
                         villageBanPost,
                         vejusaAllClearPost,
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 5);
 
-                    const ban = at(parsed, 0);
-                    assert.equal(ban.status, 'ongoing');
-                    assert.equal(ban.endsAt, null);
-                    assert.equal(at(parsed, 1).status, 'omitted');
+                    for (const index of [0, 1, 2, 3]) {
+                        const ban = at(parsed, index);
+                        assert.equal(ban.status, 'ongoing');
+                        assert.equal(ban.endsAt, null);
+                    }
+                    assert.equal(at(parsed, 4).status, 'omitted');
                 },
             );
         });
@@ -3886,25 +4464,38 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-10T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 4);
 
-                    const allClear = at(parsed, 0);
-                    assert.equal(allClear.status, 'omitted');
-                    assert.equal(
-                        allClear.title,
-                        'Водата е безбедна за пиење: Рич и Белотино',
-                    );
-                    assert.equal(
-                        allClear.locationLabel,
-                        'Рич и Белотино, Струмица',
-                    );
+                    for (const [index, village] of [
+                        'Рич',
+                        'Белотино',
+                    ].entries()) {
+                        const allClear = at(parsed, index);
+                        assert.equal(allClear.status, 'omitted');
+                        assert.equal(
+                            allClear.title,
+                            `Водата е безбедна за пиење: ${village}`,
+                        );
+                        assert.equal(
+                            allClear.locationLabel,
+                            `${village}, Струмица`,
+                        );
+                        assert.equal(
+                            allClear.externalId,
+                            hashExternalId(90050, village.toLowerCase()),
+                        );
 
-                    const ban = at(parsed, 1);
-                    assert.equal(ban.status, 'ended');
-                    assert.equal(
-                        present(ban.endsAt).getTime(),
-                        new Date('2026-11-17T10:00:00.000Z').getTime(),
-                    );
+                        const ban = at(parsed, 2 + index);
+                        assert.equal(ban.status, 'ended');
+                        assert.equal(
+                            present(ban.endsAt).getTime(),
+                            new Date('2026-11-17T10:00:00.000Z').getTime(),
+                        );
+                        assert.equal(
+                            ban.externalId,
+                            hashExternalId(90051, village.toLowerCase()),
+                        );
+                    }
                 },
             );
         });
@@ -3946,7 +4537,7 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-12T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 3);
 
                     const ban = at(parsed, 0);
                     assert.equal(ban.status, 'ended');
@@ -3955,11 +4546,12 @@ describe('OpstinaStrumicaStrategy', () => {
                         new Date('2026-11-12T10:00:00.000Z').getTime(),
                     );
                     assert.equal(at(parsed, 1).status, 'omitted');
+                    assert.equal(at(parsed, 2).status, 'omitted');
                 },
             );
         });
 
-        it('does not close a wider ban with an all-clear that is only a subset', async () => {
+        it('partially lifts a wider ban only for the matching village', async () => {
             await withFrozenClock(
                 new Date('2026-11-13T12:00:00.000Z'),
                 async () => {
@@ -3977,12 +4569,22 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-12T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 3);
 
-                    const ban = at(parsed, 0);
-                    assert.equal(ban.status, 'ongoing');
-                    assert.equal(ban.endsAt, null);
-                    assert.equal(at(parsed, 1).status, 'omitted');
+                    const ricBan = at(parsed, 0);
+                    assert.equal(ricBan.locationLabel, 'Рич, Струмица');
+                    assert.equal(ricBan.status, 'ended');
+                    assert.equal(
+                        present(ricBan.endsAt).getTime(),
+                        new Date('2026-11-12T10:00:00.000Z').getTime(),
+                    );
+
+                    const popcevoBan = at(parsed, 1);
+                    assert.equal(popcevoBan.locationLabel, 'Попчево, Струмица');
+                    assert.equal(popcevoBan.status, 'ongoing');
+                    assert.equal(popcevoBan.endsAt, null);
+
+                    assert.equal(at(parsed, 2).status, 'omitted');
                 },
             );
         });
@@ -4560,6 +5162,7 @@ describe('OpstinaKrivogastaniStrategy', () => {
     const strategy = new OpstinaKrivogastaniStrategy(
         'https://krivogastani.test/wp-json/wp/v2/posts?categories=12&per_page=50',
         '*/30 * * * *',
+        createFakePlaceResolver(),
     );
 
     describe('fetch()', () => {
@@ -4704,6 +5307,7 @@ describe('OpstinaKrivogastaniStrategy', () => {
                 '2026-08-27T11:48:47.000Z',
             );
             assert.equal(report.externalId.length, 32);
+            assert.equal(report.externalId, hashExternalId(2455));
             assert.equal(report.title, 'Забрана за вода за пиење: Крушеани');
             assert.equal(report.locationLabel, 'Крушеани, Кривогаштани');
         });
@@ -4899,7 +5503,7 @@ describe('OpstinaKrivogastaniStrategy', () => {
             );
         });
 
-        it('joins a settlement list with commas and a final и', async () => {
+        it('fans out a comma-and-и settlement list into one row per village', async () => {
             const parsed = await withFrozenClock(
                 new Date('2026-11-18T12:00:00.000Z'),
                 () =>
@@ -4912,9 +5516,23 @@ describe('OpstinaKrivogastaniStrategy', () => {
                         ),
                     ]),
             );
+            assert.equal(parsed.length, 3);
+            const villages = ['Бела Црква', 'Врбјани', 'Воѓани'];
+            for (const [index, village] of villages.entries()) {
+                const row = at(parsed, index);
+                assert.equal(row.locationLabel, `${village}, Кривогаштани`);
+                assert.equal(
+                    row.title,
+                    `Прекин во водоснабдувањето: ${village}`,
+                );
+                assert.equal(
+                    row.externalId,
+                    hashExternalId(91007, village.toLowerCase()),
+                );
+            }
             assert.equal(
-                at(parsed, 0).locationLabel,
-                'Бела Црква, Врбјани и Воѓани, Кривогаштани',
+                new Set(parsed.map((row) => row.externalId)).size,
+                parsed.length,
             );
         });
 
@@ -5052,10 +5670,37 @@ describe('OpstinaKrivogastaniStrategy', () => {
                 new Date('2026-11-18T12:00:00.000Z'),
                 () => strategy.parse([post]),
             );
-            assert.equal(
-                at(parsed, 0).locationLabel,
-                'Пашино Рувци, Обршани и Крушеани, Кривогаштани',
+            assert.equal(parsed.length, 3);
+            const labels = [
+                'Пашино Рувци, Кривогаштани',
+                'Обршани, Кривогаштани',
+                'Крушеани, Кривогаштани',
+            ];
+            for (const [index, label] of labels.entries()) {
+                assert.equal(at(parsed, index).locationLabel, label);
+            }
+        });
+
+        it('canonicalises each village of an ALL-CAPS comma-and-и list', async () => {
+            const post = makePost(
+                92017,
+                'Известување за прекин во водоснабдувањето',
+                'Општина Кривогаштани известува дека ќе има прекин во водоснабдувањето во следните населени места: ПАШИНО РУВЦИ, ОБРШАНИ И КРУШЕАНИ.',
+                '2026-11-17T10:00:00',
             );
+            const parsed = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(parsed.length, 3);
+            const labels = [
+                'Пашино Рувци, Кривогаштани',
+                'Обршани, Кривогаштани',
+                'Крушеани, Кривогаштани',
+            ];
+            for (const [index, label] of labels.entries()) {
+                assert.equal(at(parsed, index).locationLabel, label);
+            }
         });
 
         it('does not truncate a village list at a doubled comma', async () => {
@@ -5069,9 +5714,34 @@ describe('OpstinaKrivogastaniStrategy', () => {
                 new Date('2026-11-18T12:00:00.000Z'),
                 () => strategy.parse([post]),
             );
+            assert.equal(parsed.length, 6);
+            const labels = [
+                'Кривогаштани',
+                'Обршани, Кривогаштани',
+                'Крушеани, Кривогаштани',
+                'Боротино, Кривогаштани',
+                'Бела Црква, Кривогаштани',
+                'Врбјани, Кривогаштани',
+            ];
+            const villages = [
+                'Кривогаштани',
+                'Обршани',
+                'Крушеани',
+                'Боротино',
+                'Бела Црква',
+                'Врбјани',
+            ];
+            for (const [index, village] of villages.entries()) {
+                const row = at(parsed, index);
+                assert.equal(row.locationLabel, labels[index]);
+                assert.equal(
+                    row.externalId,
+                    hashExternalId(92008, village.toLowerCase()),
+                );
+            }
             assert.equal(
-                at(parsed, 0).locationLabel,
-                'Кривогаштани, Обршани, Крушеани, Боротино, Бела Црква и Врбјани, Кривогаштани',
+                new Set(parsed.map((row) => row.externalId)).size,
+                parsed.length,
             );
         });
         it('keeps a ban dominant when the network water is called safe', async () => {
@@ -5202,6 +5872,7 @@ describe('OpstinaGevgelijaStrategy', () => {
     const strategy = new OpstinaGevgelijaStrategy(
         'https://gevgelija.test/wp-json/wp/v2/posts?per_page=50',
         '*/30 * * * *',
+        createFakePlaceResolver(),
     );
 
     describe('fetch()', () => {
@@ -5319,30 +5990,40 @@ describe('OpstinaGevgelijaStrategy', () => {
             '2025-08-20T10:00:00',
         );
 
-        it('maps the Negorci fountain ban onto an ongoing water report', async () => {
+        it('maps the Negorci fountain ban onto ongoing fan-out water reports', async () => {
             const parsed = await withFrozenClock(
                 new Date('2026-10-17T12:00:00.000Z'),
                 () => strategy.parse([gevgelijaPost]),
             );
-            assert.equal(parsed.length, 1);
-            const report = at(parsed, 0);
-            assert.equal(report.category, 'water');
-            assert.equal(report.status, 'ongoing');
-            assert.equal(report.endsAt, null);
+            assert.equal(parsed.length, 3);
+            const villages = ['Негорци', 'Конско', 'Смрдлива Вода'];
+
+            for (const [index, village] of villages.entries()) {
+                const report = at(parsed, index);
+                assert.equal(report.category, 'water');
+                assert.equal(report.status, 'ongoing');
+                assert.equal(report.endsAt, null);
+                assert.equal(
+                    report.startsAt?.toISOString(),
+                    '2026-10-15T11:48:21.000Z',
+                );
+                assert.equal(report.municipalityCode, 'MK0040500');
+                assert.equal(
+                    report.title,
+                    `Забрана за вода за пиење: ${village}`,
+                );
+                assert.equal(report.locationLabel, `${village}, Гевгелија`);
+                assert.equal(
+                    report.externalId,
+                    hashExternalId(19732, village.toLowerCase()),
+                );
+            }
             assert.equal(
-                report.startsAt?.toISOString(),
-                '2026-10-15T11:48:21.000Z',
-            );
-            assert.equal(report.municipalityCode, 'MK0040500');
-            assert.equal(
-                report.title,
-                'Забрана за вода за пиење: Негорци, Конско и Смрдлива Вода',
-            );
-            assert.equal(
-                report.locationLabel,
-                'Негорци, Конско и Смрдлива Вода, Гевгелија',
+                new Set(parsed.map((row) => row.externalId)).size,
+                parsed.length,
             );
 
+            const report = at(parsed, 0);
             const description = present(report.description);
             assert.match(description, /^Водата од пет јавни чешми/u);
             assert.match(
@@ -5422,6 +6103,7 @@ describe('OpstinaGevgelijaStrategy', () => {
             const report = at(inside, 0);
             assert.equal(report.category, 'road');
             assert.equal(report.status, 'ongoing');
+            assert.equal(report.externalId, hashExternalId(18687));
             assert.equal(
                 report.startsAt?.toISOString(),
                 '2026-07-08T22:00:00.000Z',
@@ -5549,17 +6231,26 @@ describe('OpstinaGevgelijaStrategy', () => {
             }
         });
 
-        it('emits exactly three rows from the two road notices and the ban', async () => {
+        it('emits five rows from the two road notices and the three-village ban', async () => {
             const parsed = await withFrozenClock(
                 new Date('2026-10-17T12:00:00.000Z'),
                 () => strategy.parse([gevgelijaPost, roadRegimePost, racePost]),
             );
-            assert.equal(parsed.length, 3);
+            assert.equal(parsed.length, 5);
             assert.deepEqual(parsed.map((report) => report.category).sort(), [
                 'road',
                 'road',
                 'water',
+                'water',
+                'water',
             ]);
+            const water = parsed.filter(
+                (report) => report.category === 'water',
+            );
+            assert.equal(
+                new Set(water.map((report) => report.externalId)).size,
+                3,
+            );
         });
 
         it('does not treat a non-potable pool with no drinking context as a ban', async () => {

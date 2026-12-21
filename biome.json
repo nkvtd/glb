@@ -1,22 +1,22 @@
 {
-    "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+    "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
     "vcs": {
         "enabled": true,
         "clientKind": "git",
         "useIgnoreFile": true
     },
     "files": {
-        "includes": ["**/src/**", "**/tests/**"],
+        "includes": ["**/src/**", "**/tests/**", "scripts/**/*.ts"],
         "ignoreUnknown": false
     },
     "formatter": {
-        "includes": ["src/**/*.ts", "tests/**/*.ts"],
+        "includes": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"],
         "enabled": true,
         "indentStyle": "space",
         "indentWidth": 4
     },
     "linter": {
-        "includes": ["src/**/*.ts", "tests/**/*.ts"],
+        "includes": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"],
         "enabled": true,
         "rules": {
             "preset": "recommended"

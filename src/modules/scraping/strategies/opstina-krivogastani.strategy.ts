@@ -3,13 +3,15 @@ import {
     type OpstinaKrivogastaniPost,
     opstinaKrivogastaniResponseSchema,
 } from '../../../core/validation/opstina-krivogastani.js';
+import type { PlaceResolver } from '../place-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import { BROWSER_JSON_HEADERS, fetchJson } from './util/fetch.js';
+import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
 import {
     decodeHtmlText,
     dropLeadingHeader,
-    formatMacedonianList,
+    expandPlaceList,
     formatSummarySentences,
     scanCapitalizedList,
     splitSentences,
@@ -89,10 +91,12 @@ export class OpstinaKrivogastaniStrategy
     readonly category = 'water' as const;
     readonly target = 'reports';
     readonly schedule: string;
+    private readonly placeResolver: PlaceResolver;
 
-    constructor(url: string, schedule: string) {
+    constructor(url: string, schedule: string, placeResolver: PlaceResolver) {
         this.url = url;
         this.schedule = schedule;
+        this.placeResolver = placeResolver;
     }
 
     async fetch(): Promise<OpstinaKrivogastaniPost[]> {
@@ -121,31 +125,46 @@ export class OpstinaKrivogastaniStrategy
             const closed =
                 classification === 'outage' && CLOSED_RE.test(combined);
 
-            const location = this.locationFor(title, body);
-            rows.push({
-                externalId: hashExternalId(post.id),
-                source: this.source,
-                category: this.category,
-                title: `${TITLE_SUBJECTS[classification]}: ${location.location}`,
-                description: this.describe(title, post.content.rendered),
-                municipalityCode: MUNICIPALITY_CODE,
-                locationLabel: location.label,
-                ...this.windowFor(
-                    classification,
-                    body,
-                    publishDate,
-                    now,
-                    closed,
-                ),
-                observedAt: now,
-                rawPayload: {
-                    postId: post.id,
-                    date: post.date.trim(),
-                    dateGmt: post.date_gmt.trim(),
-                    link: post.link.trim(),
-                    title,
-                },
-            });
+            const locations = this.locationsFor(title, body);
+            for (const location of locations) {
+                const placeRef = this.placeResolver.resolve(
+                    MUNICIPALITY_CODE,
+                    location.label,
+                );
+                rows.push({
+                    externalId:
+                        locations.length === 1
+                            ? hashExternalId(post.id)
+                            : hashExternalId(
+                                  post.id,
+                                  location.location.toLowerCase(),
+                              ),
+                    source: this.source,
+                    category: this.category,
+                    title: `${TITLE_SUBJECTS[classification]}: ${location.location}`,
+                    description: this.describe(title, post.content.rendered),
+                    municipalityCode: MUNICIPALITY_CODE,
+                    locationLabel: location.label,
+                    geom: placeRef
+                        ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                        : null,
+                    ...this.windowFor(
+                        classification,
+                        body,
+                        publishDate,
+                        now,
+                        closed,
+                    ),
+                    observedAt: now,
+                    rawPayload: {
+                        postId: post.id,
+                        date: post.date.trim(),
+                        dateGmt: post.date_gmt.trim(),
+                        link: post.link.trim(),
+                        title,
+                    },
+                });
+            }
         }
 
         return rows;
@@ -249,19 +268,17 @@ export class OpstinaKrivogastaniStrategy
         );
     }
 
-    private locationFor(title: string, body: string): Location {
+    private locationsFor(title: string, body: string): Location[] {
         const settlement = this.settlementAt(title) ?? this.settlementAt(body);
-        if (settlement !== null) return this.toLocation(settlement);
-
+        if (settlement !== null) return [this.toLocation(settlement)];
         const list = this.listAt(title) ?? this.listAt(body);
         if (list !== null) {
-            return this.toLocation(formatMacedonianList(list) ?? TOWN);
+            return list.map((item) => this.toLocation(item));
         }
-
         const fallback = this.titleSettlement(title);
-        if (fallback !== null) return this.toLocation(fallback);
+        if (fallback !== null) return [this.toLocation(fallback)];
 
-        return this.toLocation(TOWN);
+        return [this.toLocation(TOWN)];
     }
 
     private toLocation(location: string): Location {
@@ -278,7 +295,7 @@ export class OpstinaKrivogastaniStrategy
         const tail = text
             .slice(match.index + match[0].length)
             .replace(/,\s*,/gu, ',');
-        const items = scanCapitalizedList(tail)
+        const items = expandPlaceList(scanCapitalizedList(tail))
             .map((item) => this.canonicalSettlement(item.trim()))
             .filter((item) => item.length > 0);
         const unique = [...new Set(items)];

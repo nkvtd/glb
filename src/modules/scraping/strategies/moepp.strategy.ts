@@ -6,7 +6,7 @@ import {
     moeppMeasurementsResponseSchema,
     moeppStationsResponseSchema,
 } from '../../../core/validation/moepp.js';
-import type { MunicipalityResolver } from '../resolver.js';
+import type { MunicipalityResolver } from '../municipality-resolver.js';
 import type { ScrapingStrategy } from '../strategy.interface.js';
 import {
     getAirQualityAdjective,
@@ -32,12 +32,16 @@ export class MoeppStrategy
     readonly target = 'reports';
     readonly schedule: string;
     readonly stateFeed = true;
-    private readonly resolver: MunicipalityResolver;
+    private readonly municipalityResolver: MunicipalityResolver;
 
-    constructor(url: string, schedule: string, resolver: MunicipalityResolver) {
+    constructor(
+        url: string,
+        schedule: string,
+        municipalityResolver: MunicipalityResolver,
+    ) {
         this.url = url;
         this.schedule = schedule;
-        this.resolver = resolver;
+        this.municipalityResolver = municipalityResolver;
     }
 
     async fetch(): Promise<MoeppRaw> {
@@ -93,12 +97,12 @@ export class MoeppStrategy
                 POOR_AIR_INDEX_CODES.has(measurement.aQ_Index.code);
 
             const municipalityCode =
-                (await this.resolver
+                (await this.municipalityResolver
                     .resolveCoords(station.longitude, station.latitude)
                     .then((result) => result?.code ?? null)) ??
-                this.resolver.resolveText(station.name)?.code ??
-                this.resolver.resolveText(station.city)?.code ??
-                this.resolver.resolveText(station.address)?.code ??
+                this.municipalityResolver.resolveText(station.name)?.code ??
+                this.municipalityResolver.resolveText(station.city)?.code ??
+                this.municipalityResolver.resolveText(station.address)?.code ??
                 null;
 
             reports.push({
