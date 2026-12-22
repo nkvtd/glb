@@ -1055,6 +1055,50 @@ describe('VodovodKumanovoStrategy', () => {
                 );
             });
         });
+
+        it('joins multi-paragraph prose notices into one report and drops boilerplate rows', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const raw = [
+                    {
+                        id: 8030,
+                        date: `${localCalendarDate(new Date())}T08:15:00`,
+                        link: 'https://vodovod-kumanovo.com.mk/post-8030/',
+                        title: { rendered: 'Известување' },
+                        content: {
+                            rendered: [
+                                '<p>Известување.</p>',
+                                '<p>Поради хиперхлоринација на водоводната мрежа, водата во Куманово не е за пиење сè до утврдување на квалитетот.</p>',
+                                '<p>Потребна е претапање на водоводната мрежа. Јавете се на...</p>',
+                                '<p>Со почит ЈП Водовод Куманово.</p>',
+                            ].join('\n'),
+                        },
+                    },
+                ];
+
+                const parsed = await strategy.parse(raw);
+                assert.equal(parsed.length, 1);
+
+                const row = at(parsed, 0);
+                const description = present(row.description);
+                assert.ok(
+                    description.includes(
+                        'Поради хиперхлоринација на водоводната мрежа',
+                    ),
+                );
+                assert.ok(
+                    description.includes(
+                        'Потребна е претапање на водоводната мрежа',
+                    ),
+                );
+                const rowText = [
+                    row.title,
+                    description,
+                    row.locationLabel,
+                ].join(' ');
+                assert.ok(!rowText.includes('Известување'));
+                assert.ok(!rowText.includes('Со почит'));
+            });
+        });
     });
 });
 

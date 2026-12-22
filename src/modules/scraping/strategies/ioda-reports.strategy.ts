@@ -21,6 +21,8 @@ import { formatLocalDate } from './util/time.js';
 
 const WINDOW_SECONDS = 86_400;
 
+const MAX_ENTITY_CODES_PER_REQUEST = 50;
+
 const IGNORED_REGION_CODES = new Set(['2592', '4870']);
 
 const REGION_NAME_OVERRIDES: Readonly<Record<string, string>> = {
@@ -74,23 +76,34 @@ export class IodaReportsStrategy
             .replace(/\/outages\/events$/, '');
         const regionCodes = Array.from({ length: 84 }, (_, index) =>
             String(2586 + index),
-        )
-            .filter((code) => !IGNORED_REGION_CODES.has(code))
-            .join(',');
+        ).filter((code) => !IGNORED_REGION_CODES.has(code));
+        const chunks: string[][] = [];
+        for (
+            let i = 0;
+            i < regionCodes.length;
+            i += MAX_ENTITY_CODES_PER_REQUEST
+        ) {
+            chunks.push(regionCodes.slice(i, i + MAX_ENTITY_CODES_PER_REQUEST));
+        }
         const fetchDatasource = async (
             datasource: string,
         ): Promise<IodaSignalSeries[]> => {
-            const requestUrl = new URL(
-                `${base}/signals/raw/region/${regionCodes}`,
-            );
-            requestUrl.searchParams.set('from', String(from));
-            requestUrl.searchParams.set('until', String(until));
-            requestUrl.searchParams.set('datasource', datasource);
-            return flattenIodaSignals(
-                await fetchJson(requestUrl, iodaSignalsResponseSchema, {
-                    headers: { Accept: 'application/json' },
+            const responses = await Promise.all(
+                chunks.map(async (chunk) => {
+                    const requestUrl = new URL(
+                        `${base}/signals/raw/region/${chunk.join(',')}`,
+                    );
+                    requestUrl.searchParams.set('from', String(from));
+                    requestUrl.searchParams.set('until', String(until));
+                    requestUrl.searchParams.set('datasource', datasource);
+                    return flattenIodaSignals(
+                        await fetchJson(requestUrl, iodaSignalsResponseSchema, {
+                            headers: { Accept: 'application/json' },
+                        }),
+                    );
                 }),
             );
+            return responses.flat();
         };
         const [bgp, ping] = await Promise.all([
             fetchDatasource('bgp'),

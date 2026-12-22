@@ -2873,19 +2873,12 @@ describe('IodaReportsStrategy', () => {
     });
 
     describe('fetch()', () => {
-        it('issues the two fixed-window region requests', async () => {
+        it('chunks region codes into batches of at most 50 per request', async () => {
             const expectedUntil = Math.floor(fixedNow.getTime() / 1000);
             const expectedFrom = expectedUntil - 86_400;
-            const series = {
-                entityType: 'country',
-                entityCode: 'MK',
-                entityName: 'North Macedonia',
-                datasource: 'bgp',
-                from: expectedFrom,
-                until: expectedUntil,
-                step: 300,
-                values: [100, 90],
-            };
+            const expectedCodes = Array.from({ length: 84 }, (_, index) =>
+                String(2586 + index),
+            ).filter((code) => code !== '2592' && code !== '4870');
             const strategy = new IodaReportsStrategy(
                 'https://ioda.test/v2',
                 '*/10 * * * *',
@@ -2895,15 +2888,29 @@ describe('IodaReportsStrategy', () => {
             const reportUrls: URL[] = [];
             await withFetch(
                 async (input) => {
-                    reportUrls.push(new URL(String(input)));
+                    const url = new URL(String(input));
+                    reportUrls.push(url);
+                    const datasource = url.searchParams.get('datasource') ?? '';
+                    const codes = (url.pathname.split('/').pop() ?? '').split(
+                        ',',
+                    );
+                    // Distinct region code per chunk and datasource proves all
+                    // four responses are merged into the result.
+                    const entityCode =
+                        datasource === 'bgp' ? codes[0] : codes.at(-1);
                     return jsonResponse({
                         error: null,
                         data: [
                             [
                                 {
-                                    ...series,
                                     entityType: 'region',
-                                    entityCode: '2602',
+                                    entityCode,
+                                    entityName: 'North Macedonia',
+                                    datasource,
+                                    from: expectedFrom,
+                                    until: expectedUntil,
+                                    step: 300,
+                                    values: [100, 90],
                                 },
                             ],
                         ],
@@ -2911,22 +2918,42 @@ describe('IodaReportsStrategy', () => {
                 },
                 async () => {
                     const result = await strategy.fetch();
-                    assert.equal(result.length, 2);
+                    assert.equal(result.length, 4);
+                    assert.equal(
+                        new Set(result.map((item) => item.entityCode)).size,
+                        4,
+                    );
                 },
             );
-            assert.equal(reportUrls.length, 2);
-            assert.ok(
-                reportUrls.every((url) =>
-                    url.pathname.includes('/signals/raw/region/'),
-                ),
-            );
-            assert.ok(reportUrls.every((url) => url.pathname.includes('2586')));
-            assert.ok(
-                reportUrls.every(
-                    (url) =>
-                        url.searchParams.get('from') === String(expectedFrom),
-                ),
-            );
+            assert.equal(reportUrls.length, 4);
+            for (const url of reportUrls) {
+                assert.ok(url.pathname.includes('/signals/raw/region/'));
+                assert.equal(
+                    url.searchParams.get('from'),
+                    String(expectedFrom),
+                );
+                assert.equal(
+                    url.searchParams.get('until'),
+                    String(expectedUntil),
+                );
+                const codes = (url.pathname.split('/').pop() ?? '').split(',');
+                assert.ok(codes.length > 0 && codes.length <= 50);
+            }
+            const urlsFor = (datasource: string) =>
+                reportUrls.filter(
+                    (url) => url.searchParams.get('datasource') === datasource,
+                );
+            const bgpUrls = urlsFor('bgp');
+            const pingUrls = urlsFor('ping-slash24');
+            assert.equal(bgpUrls.length, 2);
+            assert.equal(pingUrls.length, 2);
+            for (const urls of [bgpUrls, pingUrls]) {
+                const codes = urls.flatMap((url) =>
+                    (url.pathname.split('/').pop() ?? '').split(','),
+                );
+                assert.equal(new Set(codes).size, codes.length);
+                assert.deepEqual([...codes].sort(), [...expectedCodes].sort());
+            }
         });
 
         it('rejects envelope errors', async () => {

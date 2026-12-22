@@ -29,6 +29,9 @@ const INLINE_LOCATION_RE =
 const DEFECT_KEYWORDS_RE =
     /дефект|истекување|прекин|намален\s+притисок|пукнат/iu;
 
+const BOILERPLATE_ITEM_RE =
+    /^(?:известување\.?|со\s+почит(?=$|\s).*|јп\s+водовод(?:\s+куманово)?[.,\s]*|согласно\s+споменатото(?=$|\s).*|во\s+спротивно\s+јп\s+водовод(?=$|\s).*)$/iu;
+
 export class VodovodKumanovoStrategy
     implements
         ScrapingStrategy<VodovodKumanovoItem[], VodovodKumanovoReportInsert>
@@ -165,12 +168,22 @@ export class VodovodKumanovoStrategy
                 .trim();
 
             if (!cleaned) continue;
+            if (BOILERPLATE_ITEM_RE.test(cleaned)) continue;
 
             const dedupeKey = cleaned.replace(/\.+$/, '').trim().toLowerCase();
             if (!dedupeKey || seen.has(dedupeKey)) continue;
 
             seen.add(dedupeKey);
             items.push(cleaned);
+        }
+
+        if (liMatches.length === 0 && items.length > 1) {
+            const looksLikeList = items.some(
+                (item) =>
+                    LOCATION_PREFIX_RE.test(item) ||
+                    this.splitLocationAndDetail(item).location !== null,
+            );
+            if (!looksLikeList) return [items.join(' ')];
         }
 
         return items;
