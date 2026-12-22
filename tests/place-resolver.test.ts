@@ -62,6 +62,17 @@ const rows: PlaceResolverRow[] = [
         lat: 41.98,
     },
     {
+        osmId: 'street-treta-makedonska-brigada',
+        kind: 'street',
+        name: 'Трета Македонска Бригада',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0080901',
+        lng: 21.48,
+        lat: 41.99,
+    },
+    {
         osmId: 'nbhd-jane-sandanski',
         kind: 'neighborhood',
         name: 'Јане Сандански',
@@ -172,6 +183,28 @@ const rows: PlaceResolverRow[] = [
         lng: 21.72,
         lat: 42.13,
     },
+    {
+        osmId: 'street-prof-mijalkovikj',
+        kind: 'street',
+        name: 'Проф. Мијалковиќ',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0070300',
+        lng: 21.76,
+        lat: 42.13,
+    },
+    {
+        osmId: 'street-treta-makedonska-udarna-brigada',
+        kind: 'street',
+        name: 'Трета Македонска Ударна Бригада',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0070300',
+        lng: 21.77,
+        lat: 42.13,
+    },
     // Карпош (MK0080907)
     {
         osmId: 'place-vodno',
@@ -264,6 +297,28 @@ const rows: PlaceResolverRow[] = [
         lng: 20.8,
         lat: 41.12,
     },
+    {
+        osmId: 'street-klenoec',
+        kind: 'street',
+        name: 'Кленоец',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0060300',
+        lng: 20.81,
+        lat: 41.12,
+    },
+    {
+        osmId: 'street-joakim-osogovski',
+        kind: 'street',
+        name: 'ул. Св. Јоаким Осоговски',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0060300',
+        lng: 20.82,
+        lat: 41.12,
+    },
     // Прилеп (MK0110300)
     {
         osmId: 'place-prilep',
@@ -275,6 +330,94 @@ const rows: PlaceResolverRow[] = [
         municipalityCode: 'MK0110300',
         lng: 21.55,
         lat: 41.35,
+    },
+    {
+        osmId: 'street-kej-9-septemvri',
+        kind: 'street',
+        name: 'Кеј 9-ти Септември',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0110300',
+        lng: 21.55,
+        lat: 41.34,
+    },
+    {
+        osmId: 'street-jordan-grabuloski',
+        kind: 'street',
+        name: 'Јордан Грабулоски',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0110300',
+        lng: 21.56,
+        lat: 41.34,
+    },
+    {
+        osmId: 'street-lazo-filipovski',
+        kind: 'street',
+        name: 'Лазо Филиповски',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0110300',
+        lng: 21.57,
+        lat: 41.34,
+    },
+    {
+        osmId: 'street-slavko-nedikj',
+        kind: 'street',
+        name: 'Славко Недиќ',
+        nameMk: null,
+        nameEn: null,
+        altNames: ['Славко Недик'],
+        municipalityCode: 'MK0110300',
+        lng: 21.58,
+        lat: 41.34,
+    },
+    {
+        osmId: 'street-ruda',
+        kind: 'street',
+        name: 'Руда',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0110300',
+        lng: 21.59,
+        lat: 41.34,
+    },
+    {
+        osmId: 'street-stefan-lazarova',
+        kind: 'street',
+        name: 'Стефан Лазарова',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0110300',
+        lng: 21.6,
+        lat: 41.34,
+    },
+    {
+        osmId: 'street-stefan-lazarovi',
+        kind: 'street',
+        name: 'Стефан Лазарови',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0110300',
+        lng: 21.61,
+        lat: 41.34,
+    },
+    {
+        osmId: 'street-12',
+        kind: 'street',
+        name: 'ул. 12',
+        nameMk: null,
+        nameEn: null,
+        altNames: [],
+        municipalityCode: 'MK0110300',
+        lng: 21.62,
+        lat: 41.34,
     },
     // Дебрца (MK0060403)
     {
@@ -588,5 +731,134 @@ describe('PlaceResolver', () => {
         assert.equal(resolver.resolve(null, 'Водно, Карпош'), null);
         assert.equal(resolver.resolve('MK0080907', null), null);
         assert.equal(resolver.resolve('UNKNOWN', 'Водно, Карпош'), null);
+    });
+
+    it('folds Latin homoglyphs inside Cyrillic labels while leaving pure Latin untouched', async () => {
+        const mock = createPlaceResolverDb(rows);
+        const resolver = new PlaceResolver(mock.db);
+        await resolver.init();
+
+        // Latin 'e' inside the Cyrillic street name.
+        assert.equal(
+            resolver.resolve('MK0060300', 'улица „Клено\u0065ц“, Охрид')?.osmId,
+            'street-klenoec',
+        );
+        assert.equal(
+            resolver.resolve('MK0080907', 'Vodno, Карпош')?.osmId,
+            'place-vodno',
+        );
+    });
+
+    it('strips an unclosed parenthetical split across comma segments', async () => {
+        const mock = createPlaceResolverDb(rows);
+        const resolver = new PlaceResolver(mock.db);
+        await resolver.init();
+
+        assert.equal(
+            resolver.resolve('MK0070300', 'ул. Моша Пијаде (потег, Куманово')
+                ?.osmId,
+            'street-mosa-pijade',
+        );
+    });
+
+    it('folds ordinal suffixes and spelled-out ordinals symmetrically', async () => {
+        const mock = createPlaceResolverDb(rows);
+        const resolver = new PlaceResolver(mock.db);
+        await resolver.init();
+
+        assert.equal(
+            resolver.resolve(
+                'MK0080901',
+                'булевар 3-та Македонска Бригада, Аеродром',
+            )?.osmId,
+            'street-treta-makedonska-brigada',
+        );
+        assert.equal(
+            resolver.resolve('MK0110300', 'Кеј 9ти Септември, Прилеп')?.osmId,
+            'street-kej-9-septemvri',
+        );
+    });
+
+    it('registers and retries honorific-stripped keys', async () => {
+        const mock = createPlaceResolverDb(rows);
+        const resolver = new PlaceResolver(mock.db);
+        await resolver.init();
+
+        assert.equal(
+            resolver.resolve('MK0060300', 'ул. Јоаким Осоговски, Охрид')?.osmId,
+            'street-joakim-osogovski',
+        );
+        assert.equal(
+            resolver.resolve('MK0060300', 'ул. Св. Јоаким Осоговски, Охрид')
+                ?.osmId,
+            'street-joakim-osogovski',
+        );
+        assert.equal(
+            resolver.resolve('MK0070300', 'ул. Проф. Мијалковиќ, Куманово')
+                ?.osmId,
+            'street-prof-mijalkovikj',
+        );
+        assert.equal(
+            resolver.resolve('MK0070300', 'ул. Професор Мијалковиќ, Куманово')
+                ?.osmId,
+            'street-prof-mijalkovikj',
+        );
+        assert.equal(
+            resolver.resolve('MK0070300', 'ул. Мијалковиќ, Куманово')?.osmId,
+            'street-prof-mijalkovikj',
+        );
+    });
+
+    it('resolves municipality-scoped place aliases', async () => {
+        const mock = createPlaceResolverDb(rows);
+        const resolver = new PlaceResolver(mock.db);
+        await resolver.init();
+
+        assert.equal(
+            resolver.resolve('MK0070300', 'бул. 3 МУБ бр. 156, Куманово')
+                ?.osmId,
+            'street-treta-makedonska-udarna-brigada',
+        );
+        assert.equal(
+            resolver.resolve('MK0070300', 'бул. МУБ, Куманово')?.osmId,
+            'street-treta-makedonska-udarna-brigada',
+        );
+    });
+
+    it('falls back to a unique bounded-Levenshtein match', async () => {
+        const mock = createPlaceResolverDb(rows);
+        const resolver = new PlaceResolver(mock.db);
+        await resolver.init();
+
+        assert.equal(
+            resolver.resolve('MK0110300', 'ул. Славк Недиќ, Прилеп')?.osmId,
+            'street-slavko-nedikj',
+        );
+        assert.equal(
+            resolver.resolve('MK0110300', 'ул. Јордан Јрабулоски, Прилеп')
+                ?.osmId,
+            'street-jordan-grabuloski',
+        );
+        assert.equal(
+            resolver.resolve('MK0110300', 'ул. Лазо Филипоски, Прилеп')?.osmId,
+            'street-lazo-filipovski',
+        );
+    });
+
+    it('guards the Levenshtein fallback by key length, letters, and osmId uniqueness', async () => {
+        const mock = createPlaceResolverDb(rows);
+        const resolver = new PlaceResolver(mock.db);
+        await resolver.init();
+
+        assert.equal(resolver.resolve('MK0110300', 'ул. Руди, Прилеп'), null);
+        assert.equal(resolver.resolve('MK0110300', 'ул. 11, Прилеп'), null);
+        assert.equal(
+            resolver.resolve('MK0110300', 'ул. Стефан Лазаров, Прилеп'),
+            null,
+        );
+        assert.equal(
+            resolver.resolve('MK0110300', 'ул. Славко Недич, Прилеп')?.osmId,
+            'street-slavko-nedikj',
+        );
     });
 });
