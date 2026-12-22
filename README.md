@@ -12,8 +12,8 @@
   </p>
 
   <p align="center">
-    <a href="https://glb.nkvtd.com/api/reports"><strong>Live API</strong></a> •
-    <a href="https://glb.nkvtd.com"><strong>Live Dashboard</strong></a> •
+    <a href="https://glb.mk/api/reports"><strong>Live API</strong></a> •
+    <a href="https://glb.mk"><strong>Live Dashboard</strong></a> •
     <a href="#overview">Overview</a> •
     <a href="#key-features">Features</a> •
     <a href="#tech-stack">Tech Stack</a> •
@@ -36,9 +36,9 @@
 
 ---
 
+<!-- omit in toc -->
 ## Table of Contents
 
-- [Table of Contents](#table-of-contents)
 - [Overview](#overview)
 - [Key Features](#key-features)
 - [Tech Stack](#tech-stack)
@@ -74,9 +74,9 @@ Public infrastructure data in Macedonia—power outages, water supply defects, a
 
 It operates as two strictly separated processes sharing a single PostgreSQL + PostGIS database:
 1. **A Write-Only Background Worker (`src/worker.ts`)** that runs scheduled scraping strategies, normalizes raw upstream payloads into clean Macedonian prose, fans out multi-village/multi-street notices into individual reports, resolves locations against official municipal boundaries and an OpenStreetMap place gazetteer, reconciles event lifecycles, and dispatches real-time alerts to Discord.
-2. **A Read-Only HTTP Server (`src/server.ts`)** powered by **Hono** that serves validated, cursor-paginated, and spatially indexed data at **[https://glb.nkvtd.com/api](https://glb.nkvtd.com/api/reports)**.
+2. **A Read-Only HTTP Server (`src/server.ts`)** powered by **Hono** that serves validated, cursor-paginated, and spatially indexed data at **[https://glb.mk/api](https://glb.mk/api/reports)**.
 
-> **Companion Web Dashboard (`glb::watch`):** An interactive, real-time map, local GPS radar, and searchable incident registry powered by this API is live at **[https://glb.nkvtd.com](https://glb.nkvtd.com)**
+> **Companion Web Dashboard (`glb::watch`):** An interactive, real-time map, local GPS radar, and searchable incident registry powered by this API is live at **[https://glb.mk](https://glb.mk)**
 
 ---
 
@@ -104,7 +104,7 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
 | **Scheduling** | Croner `10.x`, `p-queue` | In-process cron scheduling with overlap protection (`protect: true`) for scrapers and the 15-minute lifecycle reconciler; a bounded `p-queue` (`concurrency: 4`) smooths startup bursts and overlapping cron ticks. |
 | **Logging** | Winston, `winston-daily-rotate-file` | Structured JSON file logs (7-day retention for combined, error, exception, and rejection streams) and formatted console output. |
 | **Build & Quality** | Esbuild, Biome `2.5` | Fast ESM bundling to `dist/` and unified linting, formatting, and import sorting. |
-| **Deployment** | Docker Buildx, GitHub Actions, Watchtower | Multi-arch (`linux/amd64`, `linux/arm64`) images published to GHCR and rolled out automatically in production. |
+| **Deployment** | Docker Buildx, GitHub Actions, Arcane | Multi-arch (`linux/amd64`, `linux/arm64`) images published to GHCR and rolled out automatically in production. |
 
 ---
 
@@ -144,8 +144,8 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
 │  Hono REST API Server (src/server.ts)                                     │
 │  • Rate Limiting, CORS, Secure Headers & Request ID Correlation           │
 │  • Endpoints: /api/reports, /api/events, /api/municipalities              │
-│  • Live API: https://glb.nkvtd.com/api                                    │
-│  • Live Dashboard (glb::watch): https://glb.nkvtd.com                     │
+│  • Live API: https://glb.mk/api                                           │
+│  • Live Dashboard (glb::watch): https://glb.mk                            │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -194,7 +194,7 @@ Administrative boundaries and the place gazetteer are seeded together in one ato
 > **Place Gazetteer Source:** OpenStreetMap Macedonia extract compiled into `data/mkd_places_osm_2026.json` via `scripts/extract-osm-places.ts` (`npm run data:osm`)
 
 - **Municipal Polygons & Centroids (`municipalities`):** Each feature in the HDX GeoJSON collection is stored with its `PCODEX` (`code`), `ADM2_PCODE` (`municipalityCode`), `ADM1_PCODE` (`regionCode`), Macedonian and English names, `urban`/`rural` morphological type, `MultiPolygon` boundary (`SRID 4326`), and a surface-guaranteed centroid computed via `ST_PointOnSurface`.
-- **Place Gazetteer (`places`) & Forward Geocoding (`PlaceResolver`):** Named settlements, neighborhoods, and streets from OpenStreetMap are seeded into `places` and tagged with their containing `municipality_code` via PostGIS `ST_Covers`. At worker startup, `PlaceResolver` builds an in-memory municipality-scoped, kind-aware index that forward-geocodes text-only reports to point coordinates (`geom`), while single-segment municipality-wide notices intentionally stay `geom = null`.
+- **Place Gazetteer (`places`) & Forward Geocoding (`PlaceResolver`):** Named settlements, neighborhoods, and streets from OpenStreetMap are seeded into `places` and tagged with their containing `municipality_code` via PostGIS `ST_Covers`. At worker startup, `PlaceResolver` builds an in-memory municipality-scoped, kind-aware index that forward-geocodes text-only reports to point coordinates (`geom`), applying symmetric Cyrillic homoglyph, ordinal, honorific, and municipality-scoped alias normalization plus a guarded 1-edit Levenshtein fallback that rejects ambiguous ties—while single-segment municipality-wide notices intentionally stay `geom = null`.
 - **Hybrid Proximity Search:** When querying `/api/reports` with `lat`, `lng`, and `radius`, PostGIS returns both exact point reports within the radius (`ST_DWithin` on `reports.geom`) **and** municipality-wide reports (where `geom IS NULL`) whose municipal boundary intersects the search radius.
 
 ---
@@ -203,7 +203,7 @@ Administrative boundaries and the place gazetteer are seeded together in one ato
 
 The live production deployment is publicly available at:
 
-> **Base URL:** `https://glb.nkvtd.com/api`
+> **Base URL:** `https://glb.mk/api`
 
 All endpoints are read-only (`GET`), CORS-enabled, and rate-limited to **60 requests per minute per IP**. Internal scraping metadata (`rawPayload`, `scrapedAt`, `updatedAt`, and raw EWKB geometry columns) is automatically stripped and transformed into clean DTOs.
 
@@ -270,22 +270,22 @@ Supports `cursor`, `pageSize` (default `20`), `sortBy` (`id`, `observedAt`, `sta
 
 **1. Fetch ongoing power, water, and air quality reports:**
 ```bash
-curl -s "https://glb.nkvtd.com/api/reports?category=power,water,air_quality&status=ongoing&pageSize=5" | jq
+curl -s "https://glb.mk/api/reports?category=power,water,air_quality&status=ongoing&pageSize=5" | jq
 ```
 
 **2. Spatial radius search (reports within 3 km of central Skopje):**
 ```bash
-curl -s "https://glb.nkvtd.com/api/reports?lat=41.9981&lng=21.4254&radius=3000" | jq
+curl -s "https://glb.mk/api/reports?lat=41.9981&lng=21.4254&radius=3000" | jq
 ```
 
 **3. Reverse-geocode coordinates to a Macedonia municipality:**
 ```bash
-curl -s "https://glb.nkvtd.com/api/municipalities?lat=41.9981&lng=21.4254&includeBoundary=false" | jq
+curl -s "https://glb.mk/api/municipalities?lat=41.9981&lng=21.4254&includeBoundary=false" | jq
 ```
 
 **4. Paginating reports in TypeScript / JavaScript:**
 ```typescript
-const baseUrl = 'https://glb.nkvtd.com/api/reports';
+const baseUrl = 'https://glb.mk/api/reports';
 
 async function fetchActiveReports() {
     const params = new URLSearchParams({
@@ -425,8 +425,8 @@ In production, **glb** is packaged into a multi-architecture (`linux/amd64`, `li
 The production stack consists of four services:
 1. **`postgres` (`postgis/postgis:18-3.6`):** Spatial database using Docker secrets for password management.
 2. **`migrate` (`ghcr.io/nkvtd/glb:latest`):** One-shot initialization container that waits for `postgres` to become healthy, constructs `DATABASE_URL` from the Docker secret, and runs `npm run db:migrate` and `npm run db:seed`.
-3. **`server` (`ghcr.io/nkvtd/glb:latest`):** Runs `npm run start:server` once `migrate` completes, exposing port `8080` with a built-in `/api/ready` healthcheck and Watchtower auto-update labels.
-4. **`worker` (`ghcr.io/nkvtd/glb:latest`):** Runs `npm run start:worker` in the background once `migrate` completes, also managed by Watchtower.
+3. **`server` (`ghcr.io/nkvtd/glb:latest`):** Runs `npm run start:server` once `migrate` completes, exposing port `8080` with a built-in `/api/ready` healthcheck.
+4. **`worker` (`ghcr.io/nkvtd/glb:latest`):** Runs `npm run start:worker` in the background once `migrate` completes.
 
 ### Launching with Docker Compose
 
