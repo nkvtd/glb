@@ -174,6 +174,10 @@ export class ScrapingOrchestrator {
         try {
             const raw = await strategy.fetch();
             const entries = await strategy.parse(raw);
+            const reportStats =
+                strategy.target === 'reports'
+                    ? `, mapped=${(entries as ReportInsert[]).filter((r) => Boolean(r.municipalityCode)).length}, geocoded=${(entries as ReportInsert[]).filter((r) => Boolean(r.geom)).length}`
+                    : '';
 
             let inserted = 0;
             let updated = 0;
@@ -195,7 +199,7 @@ export class ScrapingOrchestrator {
 
             const durationMs = Math.round(performance.now() - startedAt);
             logger.info(
-                `[Worker:${strategy.source}] done in ${durationMs}ms (found=${entries.length}, inserted=${inserted}, updated=${updated}, skipped=${skipped}).`,
+                `[Worker:${strategy.source}] done in ${durationMs}ms (found=${entries.length}${reportStats}, inserted=${inserted}, updated=${updated}, skipped=${skipped}).`,
             );
         } catch (error) {
             logger.error(`[Worker:${strategy.source}] failed:\n%O`, error);

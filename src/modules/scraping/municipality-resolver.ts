@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import * as schema from '../../core/schema.js';
 import type { DbOrTx } from '../../infrastructure/database/db.js';
+import { logger } from '../../infrastructure/logging/logger.js';
 import { normalizePlaceName } from './strategies/util/text.js';
 
 export type MunicipalityRef = {
@@ -70,6 +71,10 @@ export class MunicipalityResolver {
             this.nameIndex.set(normalizedName, ref);
         }
         this.initialized = true;
+
+        logger.info(
+            `[MunicipalityResolver] initialized ${this.codeIndex.size} municipalities across ${this.regionIndex.size} regions.`,
+        );
     }
 
     resolveCode(code?: string | null): MunicipalityRef | null {

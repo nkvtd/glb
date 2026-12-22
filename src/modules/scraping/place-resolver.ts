@@ -348,8 +348,12 @@ export class PlaceResolver {
                 maxDist,
                 hintedKind,
             );
-            if (result.status === 'hit') return result.ref;
-            if (result.status === 'ambiguous') return null;
+            if (result.status === 'hit') {
+                return result.ref;
+            }
+            if (result.status === 'ambiguous') {
+                return null;
+            }
         }
 
         return null;
@@ -466,7 +470,9 @@ export class PlaceResolver {
 
         if (bestMatches.size === 1) {
             const ref = bestMatches.values().next().value;
-            if (ref) return { status: 'hit', ref };
+            if (ref) {
+                return { status: 'hit', ref };
+            }
         }
         return bestMatches.size > 1
             ? { status: 'ambiguous' }
