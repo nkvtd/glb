@@ -556,6 +556,141 @@ describe('EvnStrategy', () => {
                 );
             });
         });
+
+        it('fans out multiple villages when the base label carries the municipality', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'КРИВА ПАЛАНКА-УЗЕМ',
+                    'ДЕЛ ОД С.УЗЕМ, С.КОСТУР И ГРАНИЧЕН ПРЕМИН ДЕВЕ БАИР',
+                );
+                assert.equal(parsed.length, 2);
+                assert.deepEqual(
+                    parsed.map((row) => row.locationLabel),
+                    ['Узем, Крива Паланка', 'Костур, Крива Паланка'],
+                );
+                assert.notEqual(
+                    at(parsed, 0).externalId,
+                    at(parsed, 1).externalId,
+                );
+            });
+        });
+
+        it('fans out two prefixed villages in a comma-base address', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'КОЧАНИ-ГРДОВЦИ',
+                    'С.ГРДОВЦИ, С.ПРИБАЧЕВО',
+                );
+                assert.equal(parsed.length, 2);
+                assert.deepEqual(
+                    parsed.map((row) => row.locationLabel),
+                    ['Грдовци, Кочани', 'Прибачево, Кочани'],
+                );
+                assert.notEqual(
+                    at(parsed, 0).externalId,
+                    at(parsed, 1).externalId,
+                );
+            });
+        });
+
+        it('drops commercial entries when fanning out comma-base villages', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'КОЧАНИ-ОРИЗАРИ (КОЧАНИ)',
+                    'С.ОРИЗАРИ, С.ПРЕСЕКА, БЕНЗИНСКА СТАНИЦА ФИЛИПОВ ПЕТРОЛ, ГРАДЕЖНА ФИРМА ГРАНИТ',
+                );
+                assert.equal(parsed.length, 2);
+                assert.deepEqual(
+                    parsed.map((row) => row.locationLabel),
+                    ['Оризари, Кочани', 'Пресека, Кочани'],
+                );
+            });
+        });
+
+        it('drops bare commercial rows in a no-comma с.-prefixed village list', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'КОЧАНИ',
+                    'С.ОРИЗАРИ, БЕНЗИНСКА СТАНИЦА ФИЛИПОВ ПЕТРОЛ',
+                );
+                assert.equal(parsed.length, 1);
+                assert.equal(at(parsed, 0).locationLabel, 'Оризари, Кочани');
+            });
+        });
+
+        it('fans out a с.-prefixed village list without the municipality suffix', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'ЦЕНТАР ЖУПА',
+                    'С.МАЛ ПАПРАДНИК, ГОЛЕМ ПАПРАДНИК, ПРАЛЕНИК, ЏЕПИШТЕ И ОТИШАНИ',
+                );
+                assert.equal(parsed.length, 5);
+                assert.deepEqual(
+                    parsed.map((row) => row.locationLabel),
+                    [
+                        'Мал Папрадник, Центар Жупа',
+                        'Голем Папрадник, Центар Жупа',
+                        'Праленик, Центар Жупа',
+                        'Џепиште, Центар Жупа',
+                        'Отишани, Центар Жупа',
+                    ],
+                );
+            });
+        });
+
+        it('fans out a селата-anchored village list up to the trailing clause', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'РАДОВИШ',
+                    'ВО И ОКОЛУ СЕЛАТА ОРАОВИЦА, ПОДАРЕШ, ЈАРГУЛИЦА, ПОКРАЈЧЕВО, ЗЛЕОВО И ВОСАНЦИ, КАКО И БП ЕУРОПЕТРОЛ',
+                );
+                assert.equal(parsed.length, 6);
+                assert.deepEqual(
+                    parsed.map((row) => row.locationLabel),
+                    [
+                        'Ораовица, Радовиш',
+                        'Подареш, Радовиш',
+                        'Јаргулица, Радовиш',
+                        'Покрајчево, Радовиш',
+                        'Злеово, Радовиш',
+                        'Восанци, Радовиш',
+                    ],
+                );
+            });
+        });
+
+        it('falls back to the base label when a селата tail is prose starting with ќе', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const parsed = await parseAddress(
+                    'РАДОВИШ',
+                    'Корисниците од селата ќе останат без напојување',
+                );
+                assert.equal(parsed.length, 1);
+                assert.equal(at(parsed, 0).locationLabel, 'Радовиш');
+            });
+        });
+
+        it('keeps the legacy externalId for a single village in a comma-base address', async () => {
+            await withFrozenClock(frozenNow, async () => {
+                const item = makeItem('КОЧАНИ-ГРДОВЦИ', 'С.ГРДОВЦИ');
+                const parsed = await parseAddress(item.nasMesto, item.adresa);
+                assert.equal(parsed.length, 1);
+                const row = at(parsed, 0);
+                assert.equal(row.locationLabel, 'Грдовци, Кочани');
+                assert.equal(
+                    row.externalId,
+                    hashExternalId(
+                        item.kecId,
+                        item.tipPrekin,
+                        item.nasMesto,
+                        item.adresa,
+                        item.pocetok.toISOString(),
+                        item.kraj.toISOString(),
+                        item.napNivo,
+                    ),
+                );
+            });
+        });
     });
 });
 

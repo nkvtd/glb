@@ -9,7 +9,7 @@ import type { ScrapingStrategy } from '../strategy.interface.js';
 import { fetchJson } from './util/fetch.js';
 import { formatEwktPoint } from './util/geo.js';
 import { hashExternalId } from './util/hash.js';
-import { ensurePeriod, toTitleCase } from './util/text.js';
+import { ensurePeriod, expandPlaceList, toTitleCase } from './util/text.js';
 import { deriveLifecycleStatus } from './util/time.js';
 
 const ADDRESS_CHUNK_SPLIT_RE =
@@ -27,9 +27,18 @@ const PLACE_PREFIX_RE =
     /^(?:(?:ул\.|бул\.|нас\.|нс\.|с\.)\s*|(?:улица|булевар|населба|село)\s+)+/iu;
 
 const UNPREFIXED_STREET_SKIP_RE =
-    /^(?:бр\.?\s*\d|објект|корисниц|потрошувач|инд\.|односно|како\s+и|околу|во\s|на\s|од\s|за\s|со\s|подулиц|ламела|лево|десно|месност|репетитор|пвпп|хпп|\d)/iu;
+    /^(?:бр\.?\s*\d|објект|корисниц|потрошувач|инд\.|односно|ќе\s|без\s|како\s+и|околу|во\s|на\s|од\s|за\s|со\s|подулиц|ламела|лево|десно|месност|репетитор|пвпп|хпп|\d)/iu;
 
 const STREET_LIST_START_RE = /^(?:ул\.|улица|бул\.|булевар)\s*/iu;
+
+const SETTLEMENT_PLACE_RE = /(?:^|[\s,;(–—-])((?:с\.|село)\s*[^,;()–—]+)/giu;
+
+const COMMERCIAL_KEYWORD_RE =
+    /^(?:бензинска|фирма|хотел|конзум|хидроелектран|граничен\s+премин|бп\s|фвц\s|тс\s)/iu;
+
+const VILLAGE_LIST_SEED_RE = /(?:^|\s)селата\s+/iu;
+
+const VILLAGE_LIST_PREFIX_RE = /^(?:с\.|село)\s*/iu;
 
 export class EvnStrategy
     implements ScrapingStrategy<EvnItem[], EvnReportInsert>
@@ -78,16 +87,25 @@ export class EvnStrategy
                 this.municipalityResolver.resolveText(place)?.code ??
                 null;
 
-            const addressLocations = baseLocationLabel.includes(',')
-                ? []
-                : this.extractAddressLocations(address, baseLocationLabel);
+            let locationLabels: string[];
 
-            const locationLabels =
-                addressLocations.length > 0
-                    ? addressLocations.map(
-                          (location) => `${location}, ${baseLocationLabel}`,
-                      )
-                    : [baseLocationLabel];
+            if (baseLocationLabel.includes(',')) {
+                locationLabels = this.extractSettlementLabels(
+                    baseLocationLabel,
+                    address,
+                );
+            } else {
+                const addressLocations = this.extractAddressLocations(
+                    address,
+                    baseLocationLabel,
+                );
+                locationLabels =
+                    addressLocations.length > 0
+                        ? addressLocations.map(
+                              (location) => `${location}, ${baseLocationLabel}`,
+                          )
+                        : [baseLocationLabel];
+            }
 
             return locationLabels.map((locationLabel) => {
                 const placeRef = this.placeResolver.resolve(
@@ -144,60 +162,42 @@ export class EvnStrategy
         address: string,
         municipality: string,
     ): string[] {
-        const escapedMunicipality = municipality.replace(
-            /[.*+?^${}()|[\]\\]/g,
-            '\\$&',
-        );
-        const municipalitySuffixRe = new RegExp(
-            `(?:^|\\s)во\\s+${escapedMunicipality}\\s*$`,
-            'iu',
-        );
         const seen = new Set<string>();
         const locations: string[] = [];
         const withoutParens = address.replace(/\([^)]*\)/g, ' ');
+
+        const seedMatch = VILLAGE_LIST_SEED_RE.exec(withoutParens);
+        if (seedMatch) {
+            const tail = withoutParens.slice(
+                seedMatch.index + seedMatch[0].length,
+            );
+            const clause = tail.replace(TRAILING_CLAUSE_RE, '');
+            const dotIndex = clause.indexOf('.');
+            const listSource =
+                dotIndex === -1 || VILLAGE_LIST_PREFIX_RE.test(clause)
+                    ? clause
+                    : clause.slice(0, dotIndex);
+            const villages = this.normalizeVillageList(
+                expandPlaceList([listSource]),
+                municipality,
+            );
+            if (villages.length > 0) return villages;
+        }
+
+        const trimmed = withoutParens.trim();
+        const prefixMatch = VILLAGE_LIST_PREFIX_RE.exec(trimmed);
+        if (prefixMatch) {
+            const rest = trimmed.slice(prefixMatch[0].length);
+            const villages = this.normalizeVillageList(
+                expandPlaceList([rest.replace(TRAILING_CLAUSE_RE, '')]),
+                municipality,
+            );
+            if (villages.length > 0) return villages;
+        }
+
         const pushCandidate = (raw: string): void => {
-            let candidate = raw.trim().replace(TRAILING_CLAUSE_RE, '');
-
-            candidate = candidate
-                .replace(municipalitySuffixRe, '')
-                .replace(/[.,;:–—-]+$/u, '')
-                .replace(/\s+бр\.?\s*\d+\S*$/iu, '');
-
-            if (!NUMBERED_STREET_RE.test(candidate)) {
-                candidate = candidate.replace(
-                    /\s+\d+\p{L}?(?:[/-]\S+)?$/iu,
-                    '',
-                );
-            }
-
-            candidate = candidate
-                .replace(/(ул\.|бул\.|нас\.|нс\.|с\.|св\.)(?=\S)/giu, '$1 ')
-                .replace(/\s+/g, ' ')
-                .trim()
-                .replace(/[.,;:–—-]+$/u, '');
-
-            if (!candidate) return;
-
-            const bare = candidate.replace(PLACE_PREFIX_RE, '').trim();
-
-            if (
-                !bare ||
-                bare.toLowerCase() === municipality.trim().toLowerCase()
-            ) {
-                return;
-            }
-
-            const display = candidate.replace(/^(?:с\.|село)\s+/iu, '');
-
-            const cased = toTitleCase(display)
-                .replace(/\sИ\s/g, ' и ')
-                .replace(/(?<=\p{N}-)\p{Lu}(?=\p{Ll})/gu, (letter) =>
-                    letter.toLowerCase(),
-                )
-                .replace(
-                    /^(ул\.|улица|бул\.|булевар|нас\.|населба|нс\.)(?=\s)/iu,
-                    (prefix) => prefix.toLowerCase(),
-                );
+            const cased = this.normalizeLocationCandidate(raw, municipality);
+            if (cased === null) return;
 
             const key = cased.toLowerCase();
 
@@ -244,6 +244,116 @@ export class EvnStrategy
         }
 
         return locations;
+    }
+
+    private extractSettlementLabels(
+        baseLocationLabel: string,
+        address: string,
+    ): string[] {
+        const municipality = baseLocationLabel
+            .slice(baseLocationLabel.lastIndexOf(',') + 1)
+            .trim();
+        const withoutParens = address.replace(/\([^)]*\)/g, ' ');
+        const seen = new Set<string>();
+        const settlements: string[] = [];
+
+        for (const match of withoutParens.matchAll(SETTLEMENT_PLACE_RE)) {
+            // shortcut: directional pairs (С.Мало и Големо X) don't expand here because the prefix must survive the и-split filter, upgrade if live data shows that shape
+            for (const part of expandPlaceList([match[1] ?? ''])) {
+                if (!PLACE_PREFIX_RE.test(part.trim())) continue;
+                const settlement = this.normalizeLocationCandidate(
+                    part,
+                    municipality,
+                );
+                if (settlement === null) continue;
+                const key = settlement.toLowerCase();
+                if (seen.has(key)) continue;
+                seen.add(key);
+                settlements.push(settlement);
+            }
+        }
+
+        return settlements.length >= 2
+            ? settlements.map((settlement) => `${settlement}, ${municipality}`)
+            : [baseLocationLabel];
+    }
+
+    private normalizeVillageList(
+        items: readonly string[],
+        municipality: string,
+    ): string[] {
+        const seen = new Set<string>();
+        const villages: string[] = [];
+
+        for (const item of items) {
+            if (
+                UNPREFIXED_STREET_SKIP_RE.test(item) ||
+                COMMERCIAL_KEYWORD_RE.test(item)
+            ) {
+                continue;
+            }
+
+            const cased = this.normalizeLocationCandidate(item, municipality);
+            if (cased === null) continue;
+
+            const key = cased.toLowerCase();
+            if (seen.has(key)) continue;
+
+            seen.add(key);
+            villages.push(cased);
+        }
+
+        return villages;
+    }
+
+    private normalizeLocationCandidate(
+        raw: string,
+        municipality: string,
+    ): string | null {
+        const escapedMunicipality = municipality.replace(
+            /[.*+?^${}()|[\]\\]/g,
+            '\\$&',
+        );
+        const municipalitySuffixRe = new RegExp(
+            `(?:^|\\s)во\\s+${escapedMunicipality}\\s*$`,
+            'iu',
+        );
+        let candidate = raw.trim().replace(TRAILING_CLAUSE_RE, '');
+
+        candidate = candidate
+            .replace(municipalitySuffixRe, '')
+            .replace(/[.,;:–—-]+$/u, '')
+            .replace(/\s+бр\.?\s*\d+\S*$/iu, '');
+
+        if (!NUMBERED_STREET_RE.test(candidate)) {
+            candidate = candidate.replace(/\s+\d+\p{L}?(?:[/-]\S+)?$/iu, '');
+        }
+
+        candidate = candidate
+            .replace(/(ул\.|бул\.|нас\.|нс\.|с\.|св\.)(?=\S)/giu, '$1 ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/[.,;:–—-]+$/u, '');
+
+        if (!candidate) return null;
+
+        const bare = candidate.replace(PLACE_PREFIX_RE, '').trim();
+
+        if (!bare || bare.toLowerCase() === municipality.trim().toLowerCase()) {
+            return null;
+        }
+
+        const display = candidate.replace(/^(?:с\.|село)\s+/iu, '');
+
+        return toTitleCase(display)
+            .replace(/\sИ\s/g, ' и ')
+            .replace(/(?<=\p{N}-)\p{Lu}(?=\p{Ll})/gu, (letter) =>
+                letter.toLowerCase(),
+            )
+            .replace(
+                /^(ул\.|улица|бул\.|булевар|нас\.|населба|нс\.)(?=\s)/iu,
+                (prefix) => prefix.toLowerCase(),
+            );
     }
 
     private buildExternalId(
