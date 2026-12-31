@@ -5,6 +5,7 @@ import { EsmHeatingStrategy } from '../src/modules/scraping/strategies/esm-heati
 import { EvnStrategy } from '../src/modules/scraping/strategies/evn.strategy.js';
 import { MeteoalarmStrategy } from '../src/modules/scraping/strategies/meteoalarm.strategy.js';
 import { OpstinaDebrcaStrategy } from '../src/modules/scraping/strategies/opstina-debrca.strategy.js';
+import { OpstinaDelcevoStrategy } from '../src/modules/scraping/strategies/opstina-delcevo.strategy.js';
 import { OpstinaGevgelijaStrategy } from '../src/modules/scraping/strategies/opstina-gevgelija.strategy.js';
 import { OpstinaIlindenStrategy } from '../src/modules/scraping/strategies/opstina-ilinden.strategy.js';
 import { OpstinaKrivogastaniStrategy } from '../src/modules/scraping/strategies/opstina-krivogastani.strategy.js';
@@ -26,6 +27,9 @@ import { jsonResponse, textResponse, withFetch } from './util/fetch-mock.js';
 import {
     alert,
     debrcaPost,
+    delcevoRestoredPost,
+    delcevoRoadPost,
+    delcevoWaterPost,
     esmHeatingMultiMunicipalityPost,
     esmHeatingPartialPost,
     esmHeatingPost,
@@ -7218,6 +7222,348 @@ describe('EsmHeatingStrategy', () => {
                     assert.deepEqual(first, second);
                 },
             );
+        });
+    });
+});
+
+describe('OpstinaDelcevoStrategy', () => {
+    const strategy = new OpstinaDelcevoStrategy(
+        'https://delcevo.test/wp-json/wp/v2/posts?per_page=100',
+        '*/30 * * * *',
+        createFakePlaceResolver(),
+    );
+
+    const makePost = (
+        id: number,
+        title: string,
+        body: string,
+        dateGmt: string,
+    ) => ({
+        id,
+        date: dateGmt,
+        date_gmt: dateGmt,
+        link: `https://delcevo.gov.mk/?p=${id}`,
+        title: { rendered: title },
+        content: { rendered: body },
+    });
+
+    describe('fetch()', () => {
+        it('fetches with browser JSON headers and validates the response', async () => {
+            await withFetch(
+                async (input, init) => {
+                    assert.equal(String(input), strategy.url);
+                    const headers = new Headers(init?.headers);
+                    assert.equal(headers.get('accept'), 'application/json');
+                    assert.match(String(headers.get('user-agent')), /Mozilla/u);
+                    return jsonResponse([delcevoWaterPost]);
+                },
+                async () => {
+                    const result = await strategy.fetch();
+                    assert.equal(result.length, 1);
+                },
+            );
+        });
+
+        it('rejects non-OK responses', async () => {
+            await withFetch(
+                async () => textResponse('provider error', 406),
+                async () => {
+                    await assert.rejects(
+                        strategy.fetch(),
+                        /Fetch failed with status code 406: provider error/,
+                    );
+                },
+            );
+        });
+    });
+
+    describe('parse()', () => {
+        it('maps village water shortages with 3-day TTL and fans out multi-village lists', async () => {
+            const atTtl = await withFrozenClock(
+                new Date('2026-09-14T11:26:51.000Z'),
+                () => strategy.parse([delcevoWaterPost]),
+            );
+            assert.equal(atTtl.length, 1);
+            const report = at(atTtl, 0);
+            assert.equal(report.source, 'opstina-delcevo');
+            assert.equal(report.category, 'water');
+            assert.equal(report.municipalityCode, 'MK0020300');
+            assert.equal(report.locationLabel, 'Разловци, Делчево');
+            assert.equal(report.title, 'Прекин во водоснабдувањето: Разловци');
+            assert.equal(report.status, 'ongoing');
+            assert.equal(report.endsAt, null);
+            assert.equal(report.externalId, hashExternalId(35239));
+
+            const pastTtl = await withFrozenClock(
+                new Date('2026-09-14T11:26:51.001Z'),
+                () => strategy.parse([delcevoWaterPost]),
+            );
+            assert.equal(at(pastTtl, 0).status, 'ended');
+            assert.equal(at(pastTtl, 0).endsAt, null);
+
+            const fanned = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            93001,
+                            'Соопштение за недостиг на вода во населените места Разловци, Вирче и Стамер',
+                            '<p>Поради намален водостој има недостиг на вода за пиење.</p>',
+                            '2026-11-17T10:00:00',
+                        ),
+                    ]),
+            );
+            assert.equal(fanned.length, 3);
+            assert.deepEqual(
+                fanned.map((row) => row.locationLabel),
+                ['Разловци, Делчево', 'Вирче, Делчево', 'Стамер, Делчево'],
+            );
+            assert.equal(new Set(fanned.map((row) => row.externalId)).size, 3);
+        });
+
+        it('age-gates water bans at 14 days and falls back to title for image-only outage notices', async () => {
+            const ban = makePost(
+                93002,
+                'Забрана за користење на водата за пиење во Делчево',
+                '<p>Врз основа на анализата од 01.09.2026, водата не е за пиење.</p>',
+                '2026-11-04T12:00:00',
+            );
+            const atTtl = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.000Z'),
+                () => strategy.parse([ban]),
+            );
+            assert.equal(at(atTtl, 0).status, 'ongoing');
+            assert.equal(
+                at(atTtl, 0).title,
+                'Забрана за вода за пиење: Делчево',
+            );
+
+            const pastTtl = await withFrozenClock(
+                new Date('2026-11-18T12:00:00.001Z'),
+                () => strategy.parse([ban]),
+            );
+            assert.equal(at(pastTtl, 0).status, 'ended');
+
+            const imageOnly = await withFrozenClock(
+                new Date('2026-07-15T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            34791,
+                            'СООПШТЕНИЕ до јавност во врска со постапување за надминување на состојбата со недостиг на вода во Град Делчево',
+                            '<p><img src="https://delcevo.gov.mk/scan.jpg" /></p>',
+                            '2026-07-15T09:33:06',
+                        ),
+                    ]),
+            );
+            assert.equal(imageOnly.length, 1);
+            assert.equal(
+                at(imageOnly, 0).description,
+                'СООПШТЕНИЕ до јавност во врска со постапување за надминување на состојбата со недостиг на вода во Град Делчево.',
+            );
+        });
+
+        it('closes older open-ended water notices on restoration without emitting restoration rows or closing road notices', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-07-17T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        delcevoRestoredPost,
+                        makePost(
+                            34795,
+                            'Општинскиот кризен штаб со заклучоци за надминувања на проблемот со водоснабдувањето на Делчево',
+                            '<p>Поради дефект на главната водоводна линија има прекин во водоснабдувањето.</p>',
+                            '2026-07-15T11:20:20',
+                        ),
+                        makePost(
+                            34809,
+                            'Соопштение за почеток на дистрибуцијата на вода за пиење по определените пунктови',
+                            '<p>Водата ќе биде распределена по пунктовите.</p>',
+                            '2026-07-15T13:17:28',
+                        ),
+                        makePost(
+                            93003,
+                            'Изменет режим на сообраќај во Делчево',
+                            '<p>Се воведува времен режим на сообраќај.</p>',
+                            '2026-07-15T10:00:00',
+                        ),
+                    ]),
+            );
+            assert.equal(parsed.length, 3);
+            for (const index of [0, 1]) {
+                assert.equal(at(parsed, index).category, 'water');
+                assert.equal(at(parsed, index).status, 'ended');
+                assert.equal(
+                    at(parsed, index).endsAt?.toISOString(),
+                    '2026-07-16T08:38:42.000Z',
+                );
+            }
+            const road = at(parsed, 2);
+            assert.equal(road.category, 'road');
+            assert.equal(road.status, 'ongoing');
+            assert.equal(road.endsAt, null);
+        });
+
+        it('parses timed and overnight road regimes, open-ended road starts, and citywide pothole repairs', async () => {
+            const timed = await withFrozenClock(
+                new Date('2026-08-29T19:00:00.000Z'),
+                () => strategy.parse([delcevoRoadPost]),
+            );
+            assert.equal(timed.length, 1);
+            const tRow = at(timed, 0);
+            assert.equal(tRow.category, 'road');
+            assert.equal(tRow.status, 'ongoing');
+            assert.equal(
+                tRow.title,
+                'Времен режим на сообраќај: улица „Методи Митевски Брицо“',
+            );
+            assert.equal(
+                tRow.locationLabel,
+                'улица „Методи Митевски Брицо“, Делчево',
+            );
+            assert.equal(
+                tRow.startsAt?.toISOString(),
+                '2026-08-29T18:30:00.000Z',
+            );
+            assert.equal(
+                tRow.endsAt?.toISOString(),
+                '2026-08-29T21:00:00.000Z',
+            );
+
+            const overnight = await withFrozenClock(
+                new Date('2026-09-07T08:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            35181,
+                            'Изменет режим на сообраќај за време на настан „Денови на мојот град Делчево “',
+                            '<p>В понеделник на 07.09.2026 година со почеток од 11:00ч до 13:00ч, а од 16:00ч до 20:00ч. Исто така од 19:30ч до 02:00ч наредниот ден на улицата „Методи Митевски- Брицо“ ќе биде во целосен прекин.</p>',
+                            '2026-09-03T12:52:20',
+                        ),
+                    ]),
+            );
+            const oRow = at(overnight, 0);
+            assert.equal(oRow.status, 'scheduled');
+            assert.equal(
+                oRow.title,
+                'Времен режим на сообраќај: улица „Методи Митевски Брицо“',
+            );
+            assert.equal(
+                oRow.startsAt?.toISOString(),
+                '2026-09-07T09:00:00.000Z',
+            );
+            assert.equal(
+                oRow.endsAt?.toISOString(),
+                '2026-09-08T00:00:00.000Z',
+            );
+
+            const highway = await withFrozenClock(
+                new Date('2026-09-10T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            35263,
+                            'Известување за времена измена на режим на сообраќај на државниот пат А3 за време на реконструкција на Граничен премин „Делчево“',
+                            '<p>Се известува јавноста дека од 10.09.2026 г. сообраќајот на државниот пат А3 ќе се одвива под изменети услови во период од една година.</p>',
+                            '2026-09-14T12:37:07',
+                        ),
+                    ]),
+            );
+            const hRow = at(highway, 0);
+            assert.equal(hRow.locationLabel, 'државниот пат А3, Делчево');
+            assert.equal(
+                hRow.startsAt?.toISOString(),
+                '2026-09-09T22:00:00.000Z',
+            );
+            assert.equal(hRow.endsAt, null);
+            assert.equal(hRow.status, 'ongoing');
+
+            const industrialScheduled = await withFrozenClock(
+                new Date('2026-02-01T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            33655,
+                            'ИЗВЕСТУВАЊЕ за времен режим на сообраќај при изведување на градежни работи во рамки на реконструкцијата на улицата „Индустриска“',
+                            '<p>Изведувачот на ден 02.02.2026 година ќе започне со примена на времениот режим на сообраќај се до завршување на реконструкцијата.</p>',
+                            '2026-01-30T14:20:35',
+                        ),
+                    ]),
+            );
+            assert.equal(at(industrialScheduled, 0).status, 'scheduled');
+            assert.equal(
+                at(industrialScheduled, 0).locationLabel,
+                'улица „Индустриска“, Делчево',
+            );
+
+            const potholes = await withFrozenClock(
+                new Date('2026-11-25T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            35372,
+                            'ИЗВЕСТУВАЊЕ за изведување на работи за санација на ударни дупки и прекопи на коловозите',
+                            '<p>Работи на следните улици: 1. Прекоп на ул.Орце Николов; 2. Прекоп на ул.„Јане Сандански“.</p>',
+                            '2026-11-20T12:18:20',
+                        ),
+                    ]),
+            );
+            assert.equal(potholes.length, 1);
+            assert.equal(at(potholes, 0).locationLabel, 'Делчево');
+        });
+
+        it('filters urban-planning, contract, completed-work, bridge PR, workshop, deratization, fish die-off, and electricity noise', async () => {
+            const noise = [
+                makePost(
+                    35675,
+                    'Пешачкиот мост „Гоце Делчев“ е затворен за употреба – се работи на санација и обновување на металната конструкција',
+                    '<p>Пешачкиот мост „Гоце Делчев“ на реката Брегалница добива нов лик.</p>',
+                    '2026-11-24T12:37:32',
+                ),
+                makePost(
+                    35278,
+                    'СООПШТЕНИЕ За организирање на јавен увид на Урбанистички проект за водоводна мрежа во с.Вирче',
+                    '<p>Јавен увид.</p>',
+                    '2026-09-18T08:13:57',
+                ),
+                makePost(
+                    35831,
+                    'Потпишан договор за реконструкција на водоснабдителниот систем во село Тработивиште',
+                    '<p>Потпишан договор.</p>',
+                    '2026-12-14T12:11:36',
+                ),
+                makePost(
+                    35678,
+                    'Соопштение за дератизација на градската канализациска мрежа и градската депонија',
+                    '<p>Дератизација.</p>',
+                    '2026-11-25T08:15:37',
+                ),
+                makePost(
+                    34033,
+                    'Заврши реконструкцијата на ул „Кочо Рацин“',
+                    '<p>Завршена реконструкција.</p>',
+                    '2026-03-11T16:56:54',
+                ),
+                makePost(
+                    35893,
+                    '„Се движиме безбедно“ – едукативна работилница за учество во сообраќајот',
+                    '<p>Работилница.</p>',
+                    '2026-12-17T14:34:01',
+                ),
+                makePost(
+                    34864,
+                    'СООПШТЕНИЕ',
+                    '<p>Забележан е помор на риби во река Брегалница.</p>',
+                    '2026-07-20T16:23:20',
+                ),
+                makePost(
+                    93004,
+                    'ИЗВЕСТУВАЊЕ за прекин на електрична енергија',
+                    '<p>Прекин на струја.</p>',
+                    '2026-11-17T10:00:00',
+                ),
+            ];
+            assert.deepEqual(await strategy.parse(noise), []);
         });
     });
 });

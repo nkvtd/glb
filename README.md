@@ -120,6 +120,7 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
 │        Opština Veles •   Opština Debrca           •   Opština Ilinden     │
 │        Opština Ohrid •   Opština Strumica         •   UHMR (Weather)      │
 │        Opština Krivogaštani • Opština Gevgelija   •   ESM Heating         │
+│        Opština Delčevo                                                    │
 └───────────────────────────────────────────────────────────────────────────┘
                                    │  Scheduled Cron Jobs
                                    ▼
@@ -153,7 +154,7 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
 
 ## Data Sources & Scrapers
 
-The worker currently runs 22 active scraping strategies on their respective cron schedules, alongside the 15-minute status reconciler:
+The worker currently runs 23 active scraping strategies on their respective cron schedules, alongside the 15-minute status reconciler:
 
 | Source ID | Category | Target | Schedule | Upstream Provider | Resolution & Behavior |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -170,6 +171,7 @@ The worker currently runs 22 active scraping strategies on their respective cron
 | `vodovod-prilep` | `water` | `reports` | `*/30 * * * *` | **JKP Vodovod i Kanalizacija – Prilep** | Scrapes daily water supply bulletins and emergency notices via the WordPress REST API. Stores the daily municipal supply summary (`omitted` when normal, `ongoing` when disrupted) and emits per-street outage reports with their scheduled `Europe/Skopje` time window (e.g., `08:00–14:00`) and `PlaceResolver` coordinates. |
 | `opstina-veles` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Велес** | Scrapes the municipal WordPress feed (category 42), classifying mixed water and road notices via keyword gates (EVN-style power posts are left to the `evn` source) while skipping administrative noise and water lab reports. Parses `Europe/Skopje` event windows, fans out multi-village lists into one row per village (keeping streets/landmarks single), geocodes via `PlaceResolver`, and pins `municipalityCode = 'MK0010100'`. |
 | `opstina-debrca` | `water` | `reports` | `*/30 * * * *` | **Општина Дебрца** | Scrapes the municipal WordPress feed (category 50), filtering turbidity/do-not-drink warnings and pump/pipe defect outages out of PR/governance noise. Water-safe lab verdicts are used in memory to close matching bans and outages without emitting standalone all-clear rows. Parses explicit body date periods and single-day `Europe/Skopje` windows, expands village lists (including shared-noun directional pairs) into one geocoded row per village via `PlaceResolver`, strips Outlook signatures/PDF attachments, and pins `municipalityCode = 'MK0030400'`. |
+| `opstina-delcevo` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Делчево** | Polls the unfiltered municipal WordPress feed for water outages/bans and road regimes/closures across both announcements and news categories, skipping urban-planning, contract, completed-work, and electricity posts. Water restoration notices are used in memory to close older open-ended water notices without emitting standalone rows. Parses `Europe/Skopje` timed, overnight, and open-ended road windows, fans out multi-village water lists via `PlaceResolver`, and pins `municipalityCode = 'MK0020300'`. |
 | `opstina-ilinden` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Илинден** | Scrapes the municipal WordPress feed (category 12), classifying notices by title (water outages vs. street/asphalt works) while skipping administrative noise. Parses body event windows in `Europe/Skopje`, age-gates undated notices at 3 days (water) / 7 days (road), fans out multi-settlement lists into one geocoded row per settlement via `PlaceResolver`, and pins `municipalityCode = 'MK0080700'`. |
 | `opstina-ohrid` | `water`, `road` | `reports` | `*/30 * * * *` | **Општина Охрид** | Polls the municipal WordPress feed (category 10) and classifies mixed drinking-water bans and road notices. Parses `Europe/Skopje` road windows, extracts quoted streets (`улица „…“`) and village targets, fans out multi-village water bans into one geocoded row per village via `PlaceResolver`, age-gates open-ended water bans at 14 days and undated road notices at 7 days, and pins `municipalityCode = 'MK0031000'`. |
 | `opstina-krivogastani` | `water` | `reports` | `*/30 * * * *` | **Општина Кривогаштани** | Polls the municipal WordPress feed (category 12, Соопштенија), drops electricity and all-clear/ban-lift notices, and classifies drinking-water bans and supply outages. Bans stay open-ended for 14 days; outages parse dated `Europe/Skopje` windows or age at 3 days. Fans out settlement lists into one geocoded row per settlement via `PlaceResolver` and pins `municipalityCode = 'MK0050400'`. |

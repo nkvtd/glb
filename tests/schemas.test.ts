@@ -12,6 +12,7 @@ import {
 } from '../src/core/validation/moepp.js';
 import { nbrmRatesResponseSchema } from '../src/core/validation/nbrm-rates.js';
 import { opstinaDebrcaResponseSchema } from '../src/core/validation/opstina-debrca.js';
+import { opstinaDelcevoResponseSchema } from '../src/core/validation/opstina-delcevo.js';
 import { opstinaGevgelijaResponseSchema } from '../src/core/validation/opstina-gevgelija.js';
 import { opstinaIlindenResponseSchema } from '../src/core/validation/opstina-ilinden.js';
 import { opstinaKrivogastaniResponseSchema } from '../src/core/validation/opstina-krivogastani.js';
@@ -27,6 +28,7 @@ import { at, present } from './util/assertions.js';
 import {
     alert,
     debrcaPost,
+    delcevoWaterPost,
     emscFeature,
     esmHeatingPost,
     fuel,
@@ -903,5 +905,36 @@ describe('esmHeatingResponseSchema', () => {
             false,
         );
         assert.equal(esmHeatingResponseSchema.safeParse({}).success, false);
+    });
+});
+
+describe('opstinaDelcevoResponseSchema', () => {
+    it('parses WordPress posts with date_gmt', () => {
+        assert.equal(
+            at(opstinaDelcevoResponseSchema.parse([delcevoWaterPost]), 0).id,
+            35239,
+        );
+    });
+
+    it('rejects non-integer ids, missing date_gmt, missing content.rendered and non-array payloads', () => {
+        assert.equal(
+            opstinaDelcevoResponseSchema.safeParse([
+                { ...delcevoWaterPost, id: '35239' },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaDelcevoResponseSchema.safeParse([
+                { ...delcevoWaterPost, date_gmt: undefined },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            opstinaDelcevoResponseSchema.safeParse([
+                { ...delcevoWaterPost, content: { protected: false } },
+            ]).success,
+            false,
+        );
+        assert.equal(opstinaDelcevoResponseSchema.safeParse({}).success, false);
     });
 });

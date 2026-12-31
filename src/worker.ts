@@ -15,6 +15,7 @@ import { MeteoalarmStrategy } from './modules/scraping/strategies/meteoalarm.str
 import { MoeppStrategy } from './modules/scraping/strategies/moepp.strategy.js';
 import { NbrmRatesStrategy } from './modules/scraping/strategies/nbrm-rates.strategy.js';
 import { OpstinaDebrcaStrategy } from './modules/scraping/strategies/opstina-debrca.strategy.js';
+import { OpstinaDelcevoStrategy } from './modules/scraping/strategies/opstina-delcevo.strategy.js';
 import { OpstinaGevgelijaStrategy } from './modules/scraping/strategies/opstina-gevgelija.strategy.js';
 import { OpstinaIlindenStrategy } from './modules/scraping/strategies/opstina-ilinden.strategy.js';
 import { OpstinaKrivogastaniStrategy } from './modules/scraping/strategies/opstina-krivogastani.strategy.js';
@@ -114,6 +115,11 @@ async function main() {
         ),
         new OpstinaDebrcaStrategy(
             'https://debrca.gov.mk/wp-json/wp/v2/posts?categories=50&per_page=20&_fields=id,date,date_gmt,link,title,content',
+            '*/30 * * * *',
+            placeResolver,
+        ),
+        new OpstinaDelcevoStrategy(
+            'https://delcevo.gov.mk/wp-json/wp/v2/posts?per_page=50&_fields=id,date,date_gmt,link,title,content',
             '*/30 * * * *',
             placeResolver,
         ),
