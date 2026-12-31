@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { vodovodSkopjeResponseSchema } from '../src/core/validation/vodovod-skopje.js';
+import { EsmHeatingStrategy } from '../src/modules/scraping/strategies/esm-heating.strategy.js';
 import { EvnStrategy } from '../src/modules/scraping/strategies/evn.strategy.js';
 import { MeteoalarmStrategy } from '../src/modules/scraping/strategies/meteoalarm.strategy.js';
 import { OpstinaDebrcaStrategy } from '../src/modules/scraping/strategies/opstina-debrca.strategy.js';
@@ -25,6 +26,12 @@ import { jsonResponse, textResponse, withFetch } from './util/fetch-mock.js';
 import {
     alert,
     debrcaPost,
+    esmHeatingMultiMunicipalityPost,
+    esmHeatingPartialPost,
+    esmHeatingPost,
+    esmHeatingRestorationPost,
+    esmHeatingScheduledPost,
+    esmHeatingScheduledRestorationPost,
     gevgelijaPost,
     ilindenPost,
     krivogastaniPost,
@@ -6540,6 +6547,581 @@ describe('OpstinaGevgelijaStrategy', () => {
             ];
             await withFrozenClock(
                 new Date('2026-10-17T12:00:00.000Z'),
+                async () => {
+                    const first = await strategy.parse(batch);
+                    const second = await strategy.parse(batch);
+                    assert.deepEqual(first, second);
+                },
+            );
+        });
+    });
+});
+
+describe('EsmHeatingStrategy', () => {
+    const placeResolver = createFakePlaceResolver((munCode, label) => {
+        if (!munCode || !label) return null;
+        const lower = (label.split(',')[0] ?? '').toLowerCase();
+        const street = (
+            osmId: string,
+            name: string,
+            lng: number,
+            lat: number,
+        ) => ({ osmId, kind: 'street' as const, name, lng, lat });
+        const nb = (osmId: string, name: string, lng: number, lat: number) => ({
+            osmId,
+            kind: 'neighborhood' as const,
+            name,
+            lng,
+            lat,
+        });
+
+        if (munCode === 'MK0080907') {
+            if (lower.includes('московска'))
+                return street('way/1001', 'Московска', 21.387, 42.002);
+            if (lower.includes('осло'))
+                return street('way/1013', 'Осло', 21.386, 42.003);
+            if (lower.includes('јуриј гагарин'))
+                return street('way/1014', 'Јуриј Гагарин', 21.388, 42.001);
+            if (lower.includes('будимпештанска'))
+                return street('way/1015', 'Будимпештанска', 21.385, 42.002);
+            if (lower.includes('лондонска'))
+                return street('way/1016', 'Лондонска', 21.389, 42.003);
+            if (lower.includes('митрополит теодосиј гологанов'))
+                return street(
+                    'way/1017',
+                    'Митрополит Теодосиј Гологанов',
+                    21.384,
+                    42.0,
+                );
+            if (lower.includes('партизански одреди'))
+                return street('way/1018', 'Партизански одреди', 21.401, 42.004);
+            if (lower.includes('тафталиџе 2'))
+                return nb('node/1002', 'Тафталиџе 2', 21.3854, 42.0019);
+            if (lower.includes('карпош 1'))
+                return nb('node/1025', 'Карпош 1', 21.4133, 42.0038);
+            // Љубица Георгиева intentionally omitted to test mixed fallback
+        }
+        if (munCode === 'MK0080903') {
+            if (lower.includes('мирче ацев'))
+                return street('way/1019', 'Мирче Ацев', 21.442, 41.991);
+            if (lower.includes('никола карев'))
+                return street(
+                    'way/1003',
+                    'Булевар Никола Карев',
+                    21.445,
+                    41.992,
+                );
+            if (lower.includes('11 октомври'))
+                return street('way/1020', '11 Октомври', 21.434, 41.991);
+            if (lower.includes('славко јаневски'))
+                return street('way/1021', 'Славко Јаневски', 21.439, 41.99);
+            if (lower.includes('васил ѓоргов'))
+                return street('way/1011', 'Васил Ѓоргов', 21.425, 41.995);
+            if (lower.includes('козара'))
+                return street('way/1012', 'Козара', 21.426, 41.993);
+            if (lower.includes('партизански одреди'))
+                return street('way/1026', 'Партизански одреди', 21.418, 42.0);
+            if (lower.includes('пролет') && lower.startsWith('ул.'))
+                return street('way/1022', 'Пролет', 21.441, 41.991);
+            if (lower.includes('пролет'))
+                return nb('node/1004', 'Пролет', 21.4418, 41.9909);
+            if (lower.includes('дебар маало'))
+                return nb('node/1027', 'Дебар Маало', 21.4201, 42.0016);
+        }
+        if (munCode === 'MK0080901') {
+            if (lower.includes('венјамин мачуковски'))
+                return street(
+                    'way/1023',
+                    'Венјамин Мачуковски',
+                    21.454,
+                    41.986,
+                );
+            if (lower.includes('фрањо клуз'))
+                return street('way/1007', 'Фрањо Клуз', 21.455, 41.988);
+            if (lower.includes('стар аеродром'))
+                return nb('node/1005', 'Стар Аеродром', 21.4537, 41.9858);
+        }
+        if (munCode === 'MK0080908') {
+            if (lower.includes('кисела вода'))
+                return nb('node/1006', 'Кисела Вода', 21.4399, 41.9784);
+        }
+        if (munCode === 'MK0080904') {
+            if (lower.includes('крсте мисирков'))
+                return street('way/1008', 'Крсте Мисирков', 21.439, 42.001);
+            if (lower.includes('покриена чаршија'))
+                return street('way/1024', 'Покриена чаршија', 21.436, 42.002);
+            if (lower.includes('прохор пчински'))
+                return street('way/1028', 'Прохор Пчински', 21.437, 42.003);
+            if (lower.includes('стара скопска чаршија'))
+                return nb(
+                    'node/1029',
+                    'Стара скопска чаршија',
+                    21.4365,
+                    42.0015,
+                );
+            // Евлија Челебија intentionally omitted
+        }
+        if (munCode === 'MK0080905') {
+            if (lower.includes('јордан мијалков'))
+                return street('way/1010', 'Јордан Мијалков', 21.46, 42.0);
+        }
+        return null;
+    });
+
+    const strategy = new EsmHeatingStrategy(
+        'https://esm-snabduvanje.mk/?rest_route=/wp/v2/posts&per_page=20&_fields=id,date,date_gmt,link,title,content',
+        '*/30 * * * *',
+        placeResolver,
+    );
+
+    const makePost = (
+        id: number,
+        title: string,
+        htmlBody: string,
+        date = '2026-12-09T11:42:40',
+    ) => ({
+        id,
+        date,
+        date_gmt: date,
+        link: `https://esm-snabduvanje.mk/?p=${id}`,
+        title: { rendered: title },
+        content: { rendered: htmlBody },
+    });
+
+    describe('fetch()', () => {
+        it('sends browser JSON headers and validates the response array', async () => {
+            let capturedHeaders: Headers | undefined;
+            await withFetch(
+                async (_input, init) => {
+                    capturedHeaders = new Headers(init?.headers);
+                    return jsonResponse([esmHeatingPost]);
+                },
+                async () => {
+                    const result = await strategy.fetch();
+                    assert.equal(result.length, 1);
+                    assert.equal(at(result, 0).id, 3917);
+                    assert.equal(
+                        capturedHeaders?.get('accept'),
+                        'application/json',
+                    );
+                    assert.match(
+                        capturedHeaders?.get('user-agent') ?? '',
+                        /Mozilla\/5\.0/,
+                    );
+                },
+            );
+        });
+
+        it('rejects non-OK responses', async () => {
+            await withFetch(
+                async () => textResponse('service unavailable', 503),
+                async () => {
+                    await assert.rejects(
+                        strategy.fetch(),
+                        /Fetch failed with status code 503: service unavailable/,
+                    );
+                },
+            );
+        });
+    });
+
+    describe('parse()', () => {
+        it('strips Elementor chrome, fans out per geocoded street, expands shorthand, and falls back ungeocodable streets to neighborhood', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-12-09T13:00:00.000Z'),
+                () => strategy.parse([esmHeatingPost]),
+            );
+            // 6 geocoded streets (incl. shorthand Митрополит Т.Гологанов) + 1 neighborhood fallback for Љубица Георгиева
+            assert.equal(parsed.length, 7);
+            assert.equal(new Set(parsed.map((r) => r.externalId)).size, 7);
+            assert.ok(parsed.every((r) => r.municipalityCode === 'MK0080907'));
+            assert.ok(parsed.every((r) => r.source === 'esm-heating'));
+            assert.ok(parsed.every((r) => r.category === 'power'));
+            assert.ok(parsed.every((r) => r.status === 'ongoing'));
+            assert.ok(parsed.every((r) => r.endsAt === null));
+            assert.ok(parsed.every((r) => r.geom !== null));
+
+            const moskovska = present(
+                parsed.find((r) => r.locationLabel === 'ул. Московска, Карпош'),
+            );
+            assert.equal(
+                moskovska.externalId,
+                hashExternalId(3917, 'ул. московска, карпош'),
+            );
+            assert.equal(
+                moskovska.title,
+                'Прекин на топлинска енергија: ул. Московска',
+            );
+            assert.equal(moskovska.geom, 'SRID=4326;POINT(21.387 42.002)');
+            assert.equal(moskovska.rawPayload.street, 'Московска');
+            assert.equal(moskovska.rawPayload.restoredByPostId, null);
+            assert.match(
+                present(moskovska.description),
+                /Московска бр\.24, 30/u,
+            );
+            assert.doesNotMatch(
+                present(moskovska.description),
+                /Центар за грижа|3076|Навигација/iu,
+            );
+
+            const gologanov = present(
+                parsed.find(
+                    (r) =>
+                        r.locationLabel ===
+                        'ул. Митрополит Т.Гологанов, Карпош',
+                ),
+            );
+            assert.equal(gologanov.geom, 'SRID=4326;POINT(21.384 42)');
+
+            const fallback = present(
+                parsed.find((r) => r.locationLabel === 'Тафталиџе 2, Карпош'),
+            );
+            assert.equal(fallback.rawPayload.street, null);
+            assert.equal(fallback.geom, 'SRID=4326;POINT(21.3854 42.0019)');
+            assert.match(present(fallback.description), /Љубица Георгиева/u);
+        });
+
+        it('emits only the per-street row with legacy postId hash when 100% geocoded single-street plain HTML', async () => {
+            const plain = makePost(
+                4100,
+                'ПРЕКИН НА ИСПОРАКАТА НА ТОПЛИНСКА ЕНЕРГИЈА НА УЛ. ФРАЊО КЛУЗ',
+                '<p>Поради санација на дефект на дистрибутивната мрежа на ул. Фрањо Клуз, испораката на топлинска енергија е прекината за следните потрошувачи:</p><ul><li>ул. Фрањо Клуз бр.2, 4, 6</li></ul>',
+                '2026-12-09T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-12-09T12:00:00.000Z'),
+                () => strategy.parse([plain]),
+            );
+            assert.equal(parsed.length, 1);
+            const report = at(parsed, 0);
+            assert.equal(report.externalId, hashExternalId(4100));
+            assert.equal(report.municipalityCode, 'MK0080901');
+            assert.equal(report.locationLabel, 'ул. Фрањо Клуз, Аеродром');
+            assert.equal(report.geom, 'SRID=4326;POINT(21.455 41.988)');
+            assert.equal(report.rawPayload.street, 'Фрањо Клуз');
+            assert.deepEqual(report.rawPayload.streets, ['Фрањо Клуз']);
+        });
+
+        it('rejects cross-municipality ambiguous streets and falls back to neighborhood with municipalityCode mapped', async () => {
+            const ambiguous = makePost(
+                4150,
+                'ПРЕКИН НА ИСПОРАКАТА НА ТОПЛИНСКА ЕНЕРГИЈА ВО КАРПОШ 1 И ЦЕНТАР',
+                '<p>Поради дефект на дистрибутивната мрежа, прекината е испораката за следните потрошувачи:</p><ul><li>Партизански одреди бр.48А</li></ul>',
+                '2026-12-09T10:00:00',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-12-09T12:00:00.000Z'),
+                () => strategy.parse([ambiguous]),
+            );
+            assert.equal(parsed.length, 2);
+            assert.deepEqual(parsed.map((r) => r.locationLabel).sort(), [
+                'Карпош 1, Карпош',
+                'Центар',
+            ]);
+            for (const report of parsed) {
+                assert.equal(report.rawPayload.street, null);
+                assert.ok(report.municipalityCode !== null);
+                assert.doesNotMatch(report.locationLabel ?? '', /^ул\./iu);
+            }
+        });
+
+        it('pairs a restoration post via ?p=<id> to close all fanned-out street rows and emits 0 rows for the restoration', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-12-09T18:00:00.000Z'),
+                () =>
+                    strategy.parse([esmHeatingRestorationPost, esmHeatingPost]),
+            );
+            assert.equal(parsed.length, 7);
+            for (const report of parsed) {
+                assert.equal(report.status, 'ended');
+                assert.equal(
+                    report.endsAt?.toISOString(),
+                    '2026-12-09T16:44:06.000Z',
+                );
+                assert.equal(report.rawPayload.restoredByPostId, 3924);
+            }
+        });
+
+        it('handles partial restoration by closing the predecessor and fanning out continuing streets scoped by section heading', async () => {
+            const parsed = await withFrozenClock(
+                new Date('2026-10-13T15:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        esmHeatingPartialPost,
+                        esmHeatingMultiMunicipalityPost,
+                    ]),
+            );
+
+            const from3825 = parsed.filter((r) => r.rawPayload.postId === 3825);
+            assert.equal(from3825.length, 4);
+            for (const row of from3825) {
+                assert.equal(row.status, 'ended');
+                assert.equal(
+                    row.endsAt?.toISOString(),
+                    '2026-10-13T13:17:53.000Z',
+                );
+                assert.equal(row.rawPayload.restoredByPostId, 3839);
+            }
+
+            const from3839 = parsed.filter((r) => r.rawPayload.postId === 3839);
+            // 2 geocoded streets in Чаир + 1 fallback (Евлија Челебија) + 3 geocoded streets in Центар
+            assert.equal(from3839.length, 6);
+            assert.deepEqual(from3839.map((r) => r.locationLabel).sort(), [
+                'Стара скопска чаршија, Чаир',
+                'ул. 11 Октомври, Центар',
+                'ул. Покриена чаршија, Чаир',
+                'ул. Пролет, Центар',
+                'ул. Прохор Пчински, Чаир',
+                'ул. Славко Јаневски, Центар',
+            ]);
+            for (const row of from3839) {
+                assert.equal(row.status, 'ongoing');
+                assert.equal(row.endsAt, null);
+                assert.equal(row.rawPayload.restoredByPostId, null);
+            }
+        });
+
+        it('closes an unlinked earlier outage within 7d, but not unrelated or stale ones past 7d', async () => {
+            const outage = makePost(
+                4200,
+                'ПРЕКИН НА ИСПОРАКАТА НА ТОПЛИНСКА ЕНЕРГИЈА ВО КАРПОШ 4',
+                '<p>Поради дефект на дистрибутивната мрежа, испораката на топлинска енергија е прекината во Карпош 4.</p>',
+                '2026-12-01T10:00:00',
+            );
+            const matchingRestoreDay6 = makePost(
+                4201,
+                'НОРМАЛИЗИРАНА ИСПОРАКА НА ТОПЛИНСКА ЕНЕРГИЈА ВО КАРПОШ 4',
+                '<p>Испораката на топлинска енергија е нормализирана во Карпош 4.</p>',
+                '2026-12-07T10:00:00',
+            );
+            const differentNeighborhoodRestore = makePost(
+                4202,
+                'НОРМАЛИЗИРАНА ИСПОРАКА НА ТОПЛИНСКА ЕНЕРГИЈА ВО ТАФТАЛИЏЕ 2',
+                '<p>Испораката на топлинска енергија е нормализирана во Тафталиџе 2.</p>',
+                '2026-12-02T10:00:00',
+            );
+            const staleRestoreDay8 = makePost(
+                4203,
+                'НОРМАЛИЗИРАНА ИСПОРАКА НА ТОПЛИНСКА ЕНЕРГИЈА ВО КАРПОШ 4',
+                '<p>Испораката на топлинска енергија е нормализирана во Карпош 4.</p>',
+                '2026-12-09T10:00:00',
+            );
+
+            const closed = await withFrozenClock(
+                new Date('2026-12-07T12:00:00.000Z'),
+                () => strategy.parse([matchingRestoreDay6, outage]),
+            );
+            assert.equal(at(closed, 0).status, 'ended');
+            assert.equal(
+                at(closed, 0).endsAt?.toISOString(),
+                '2026-12-07T10:00:00.000Z',
+            );
+            assert.equal(at(closed, 0).rawPayload.restoredByPostId, 4201);
+
+            const diffNb = await withFrozenClock(
+                new Date('2026-12-02T12:00:00.000Z'),
+                () => strategy.parse([differentNeighborhoodRestore, outage]),
+            );
+            assert.equal(at(diffNb, 0).status, 'ongoing');
+            assert.equal(at(diffNb, 0).rawPayload.restoredByPostId, null);
+
+            const stale = await withFrozenClock(
+                new Date('2026-12-02T12:00:00.000Z'),
+                () => strategy.parse([staleRestoreDay8, outage]),
+            );
+            assert.equal(at(stale, 0).status, 'ongoing');
+            assert.equal(at(stale, 0).rawPayload.restoredByPostId, null);
+        });
+
+        it('parses scheduled evening start, emits per-street rows plus uncovered Кисела Вода, and closes all on restoration', async () => {
+            const beforeStart = await withFrozenClock(
+                new Date('2026-12-25T12:00:00.000Z'),
+                () => strategy.parse([esmHeatingScheduledPost]),
+            );
+            // 3 streets in Центар + 1 street in Аеродром + 1 uncovered area row for Кисела Вода
+            assert.equal(beforeStart.length, 5);
+            assert.deepEqual(beforeStart.map((r) => r.locationLabel).sort(), [
+                'Кисела Вода',
+                'ул. Венјамин Мачуковски, Аеродром',
+                'ул. Мирче Ацев, Центар',
+                'ул. Никола Карев, Центар',
+                'ул. Пролет, Центар',
+            ]);
+            assert.equal(new Set(beforeStart.map((r) => r.externalId)).size, 5);
+            for (const row of beforeStart) {
+                assert.equal(row.status, 'scheduled');
+                assert.equal(
+                    row.startsAt?.toISOString(),
+                    '2026-12-25T18:00:00.000Z',
+                );
+                assert.equal(row.endsAt, null);
+                assert.equal(
+                    row.externalId,
+                    hashExternalId(
+                        3971,
+                        (row.locationLabel ?? '').toLowerCase(),
+                    ),
+                );
+            }
+
+            const kiselaVoda = present(
+                beforeStart.find((r) => r.locationLabel === 'Кисела Вода'),
+            );
+            assert.equal(kiselaVoda.municipalityCode, 'MK0080908');
+            assert.equal(kiselaVoda.rawPayload.street, null);
+
+            const afterStart = await withFrozenClock(
+                new Date('2026-12-25T18:00:00.000Z'),
+                () => strategy.parse([esmHeatingScheduledPost]),
+            );
+            assert.equal(at(afterStart, 0).status, 'ongoing');
+
+            const restored = await withFrozenClock(
+                new Date('2026-12-26T12:00:00.000Z'),
+                () =>
+                    strategy.parse([
+                        esmHeatingScheduledRestorationPost,
+                        esmHeatingScheduledPost,
+                    ]),
+            );
+            assert.equal(restored.length, 5);
+            for (const row of restored) {
+                assert.equal(row.status, 'ended');
+                assert.equal(
+                    row.endsAt?.toISOString(),
+                    '2026-12-26T10:04:00.000Z',
+                );
+                assert.equal(row.rawPayload.restoredByPostId, 3977);
+            }
+        });
+
+        it('keeps an unclosed outage ongoing at exact 7d and ends it at 7d + 1ms', async () => {
+            const atTtl = await withFrozenClock(
+                new Date('2026-12-16T11:42:40.000Z'),
+                () => strategy.parse([esmHeatingPost]),
+            );
+            assert.ok(atTtl.every((r) => r.status === 'ongoing'));
+
+            const pastTtl = await withFrozenClock(
+                new Date('2026-12-16T11:42:40.001Z'),
+                () => strategy.parse([esmHeatingPost]),
+            );
+            assert.ok(
+                pastTtl.every((r) => r.status === 'ended' && r.endsAt === null),
+            );
+        });
+
+        it('drops warm-weather pauses, season-condition bulletins, holidays, phone-line and contact-center noise', async () => {
+            const noisePosts = [
+                makePost(
+                    3881,
+                    'НА 20.11.2026 НЕМА ДА СЕ ВРШИ ИСПОРАКА НА ТОПЛИНСКА ЕНЕРГИЈА ПОРАДИ ВИСОКАТА НАДВОРЕШНА ТЕМПЕРАТУРА',
+                    '<p>Поради повисоки температури од 15 °C не се планира испорака на топлинска енергија.</p>',
+                ),
+                makePost(
+                    3814,
+                    'НЕ СЕ СОЗДАДЕНИ УСЛОВИ ЗА ИСПОРАКА НА ТОПЛИНСКА ЕНЕРГИЈА ЗА 12.10.2026 ГОДИНА',
+                    '<p>Не се создадени услови за испорака на топлинска енергија.</p>',
+                ),
+                makePost(
+                    3431,
+                    'ЧЕСТИТ ВЕЛИГДЕН!',
+                    '<p>Честит празник на сите граѓани.</p>',
+                ),
+                makePost(
+                    3942,
+                    'ПРИВРЕМЕН ПРЕКИН НА ТЕЛЕФОНСКАТА ЛИНИЈА ЗА РЕКЛАМАЦИИ (02/3076-200)',
+                    '<p>Поради технички проблеми телефонскиот број не е во функција. Рекламациите за проблеми со греењето може да ги пријавите на 075/400-100.</p>',
+                ),
+                makePost(
+                    3285,
+                    'ИЗВЕСТУВАЊЕ ЗА ПРИВРЕМЕНО ПРЕКИНУВАЊЕ НА РАБОТАТА НА КОНТАКТ ЦЕНТАРОТ И НАПЛАТНИТЕ ЦЕНТРИ',
+                    '<p>Контакт центарот и наплатните центри нема да работат.</p>',
+                ),
+                makePost(
+                    4999,
+                    'ПРЕКИН НА ИНТЕРНЕТ СТРАНИЦАТА',
+                    '<p>Страницата е привремено недостапна поради одржување.</p>',
+                ),
+            ];
+            assert.deepEqual(await strategy.parse(noisePosts), []);
+        });
+
+        it('accepts a ДЕФЕКТ-only title and resolves via title street without inheriting historical municipalities', async () => {
+            const post = makePost(
+                3333,
+                'ДЕФЕКТ НА ВОД НА БУЛ. КРСТЕ МИСИРКОВ (ОБНОВЕНА ИНФОРМАЦИЈА)',
+                '<p>Дефектот на дистрибутивната мрежа кој вчера предизвика прекин на испораката на топлинска енергија за потрошувачите во Центар, Аеродром, Ново Лисиче, Кисела Вода и Автокоманда, е лоциран и изолиран на вод ДН125 на бул.Крсте Мисирков. Поради тоа, прекин има кај следните потрошувачи:</p><ul><li>Крсте Мисирков бр.7А, 7Б, 9</li></ul>',
+                '2026-01-18T08:44:24',
+            );
+            const parsed = await withFrozenClock(
+                new Date('2026-01-18T10:00:00.000Z'),
+                () => strategy.parse([post]),
+            );
+            assert.equal(parsed.length, 1);
+            const report = at(parsed, 0);
+            assert.equal(report.municipalityCode, 'MK0080904');
+            assert.equal(report.locationLabel, 'ул. Крсте Мисирков, Чаир');
+            assert.equal(report.geom, 'SRID=4326;POINT(21.439 42.001)');
+        });
+
+        it('scopes Дебар Маало to Центар, keeps voted-municipality fallback for missed street 3223, and falls back to Скопје when unresolvable', async () => {
+            const debarMaalo = makePost(
+                3235,
+                'ПРЕКИН НА ИСПОРАКАТА НА ТОПЛИНСКА ЕНЕРГИЈА ВО ДЕБАР МААЛО',
+                '<p>Поради санација на дефект на дистрибутивната мрежа, привремено е прекината испораката на топлинска енергија.</p>',
+                '2026-11-03T14:45:47',
+            );
+            const votedStreet = makePost(
+                3223,
+                'ПРЕКИН НА ИСПОРАКАТА НА ТОПЛИНСКА ЕНЕРГИЈА ЗА ПОВЕЌЕ ОБЈЕКТИ ПОРАДИ ДЕФЕКТ НА УЛ. ЈОРДАН МИЈАЛКОВ',
+                '<p>Поради санирање на дефект на ул. Јордан Мијалков, прекината е испораката на топлинска енергија кон следниве објекти:</p><ul><li>Ул. Јордан Мијалков бр. 2, 8</li><li>Ул. Васил Ѓоргов бр. 7, 9</li><li>Ул. Козара бр. 5</li></ul>',
+                '2026-10-26T09:52:28',
+            );
+            const unresolved = makePost(
+                4900,
+                'ПРЕКИН НА ИСПОРАКАТА НА ТОПЛИНСКА ЕНЕРГИЈА ПОРАДИ ДЕФЕКТ',
+                '<p>Во моментов има дефект на дистрибутивната мрежа за топлинска енергија.</p>',
+                '2026-11-01T10:00:00',
+            );
+
+            const parsed = await withFrozenClock(
+                new Date('2026-11-04T10:00:00.000Z'),
+                () => strategy.parse([debarMaalo, votedStreet, unresolved]),
+            );
+
+            const dmRows = parsed.filter((r) => r.rawPayload.postId === 3235);
+            assert.equal(dmRows.length, 1);
+            assert.equal(at(dmRows, 0).municipalityCode, 'MK0080903');
+            assert.equal(at(dmRows, 0).locationLabel, 'Дебар Маало, Центар');
+
+            // 3223: Васил Ѓоргов + Козара geocode in Центар; Јордан Мијалков misses Центар and falls back to Центар (never Gazi Baba)
+            const s3223 = parsed.filter((r) => r.rawPayload.postId === 3223);
+            assert.equal(s3223.length, 3);
+            assert.ok(s3223.every((r) => r.municipalityCode === 'MK0080903'));
+            assert.deepEqual(s3223.map((r) => r.locationLabel).sort(), [
+                'Центар',
+                'ул. Васил Ѓоргов, Центар',
+                'ул. Козара, Центар',
+            ]);
+
+            const skRows = parsed.filter((r) => r.rawPayload.postId === 4900);
+            assert.equal(skRows.length, 1);
+            assert.equal(at(skRows, 0).municipalityCode, null);
+            assert.equal(at(skRows, 0).locationLabel, 'Скопје');
+            assert.equal(at(skRows, 0).geom, null);
+        });
+
+        it('is idempotent across repeated parses of the same batch', async () => {
+            const batch = [
+                esmHeatingRestorationPost,
+                esmHeatingPost,
+                esmHeatingScheduledPost,
+                esmHeatingPartialPost,
+                esmHeatingMultiMunicipalityPost,
+            ];
+            await withFrozenClock(
+                new Date('2026-12-25T12:00:00.000Z'),
                 async () => {
                     const first = await strategy.parse(batch);
                     const second = await strategy.parse(batch);

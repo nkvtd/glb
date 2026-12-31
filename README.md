@@ -119,7 +119,7 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
 │        NBRM          •   WorldFires (VIIRS)       •   IODA                │
 │        Opština Veles •   Opština Debrca           •   Opština Ilinden     │
 │        Opština Ohrid •   Opština Strumica         •   UHMR (Weather)      │
-│        Opština Krivogaštani • Opština Gevgelija                           │
+│        Opština Krivogaštani • Opština Gevgelija   •   ESM Heating         │
 └───────────────────────────────────────────────────────────────────────────┘
                                    │  Scheduled Cron Jobs
                                    ▼
@@ -153,11 +153,12 @@ It operates as two strictly separated processes sharing a single PostgreSQL + Po
 
 ## Data Sources & Scrapers
 
-The worker currently runs 21 active scraping strategies on their respective cron schedules, alongside the 15-minute status reconciler:
+The worker currently runs 22 active scraping strategies on their respective cron schedules, alongside the 15-minute status reconciler:
 
 | Source ID | Category | Target | Schedule | Upstream Provider | Resolution & Behavior |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `evn` | `power` | `reports` | `*/30 * * * *` | **EVN Elektrodistribucija** | Hashes distribution center, interruption type, place, address, timeframe, and voltage level into a deterministic 32-character SHA-256 `externalId`. Resolves municipalities via `MunicipalityResolver`. When `nasMesto` is municipality-only, extracts prefixed streets, neighborhoods, and villages from `adresa` and fans out multi-place outages into one row per place, geocoding each row through `PlaceResolver`. |
+| `esm-heating` | `power` | `reports` | `*/30 * * * *` | **ESM Snabduvanje so Toplina – Skopje** | Polls the WordPress REST API for Skopje district-heating outage and restoration notices, dropping warm-weather pauses and administrative posts. Uses restoration notices (via `?p=<id>` links or a 7-day same-municipality fallback) to close active outages without emitting standalone restoration rows, and age-gates unclosed outages at 7 days. Parses explicit `Europe/Skopje` scheduled starts, scopes to the 7 Skopje heating municipalities, and fans out per street via `PlaceResolver`, falling back to neighborhood or municipality rows when a street cannot be geocoded. |
 | `vodovod-skopje` | `water` | `reports` | `*/30 * * * *` | **JP Vodovod i Kanalizacija – Skopje** | Queries the ArcGIS MapServer for active and recent water/sewage interventions. Extracts `POINT(lng lat)` geometries (falling back to `PlaceResolver` when upstream geometry is absent), formats urgency and street details into prose, and resolves municipalities via text cascade with a PostGIS point-in-polygon fallback. |
 | `moepp` | `air_quality` | `reports` | `*/30 * * * *` | **Ministry of Environment (MOEPP)** | Fetches monitoring stations and hourly pollutant concentrations (`PM10`, `PM2.5`, `NO₂`, `O₃`, `SO₂`, `CO`). Resolves municipalities via PostGIS point-in-polygon (`ST_Covers`) with text fallback. Marks poor air quality (`index 04–06`) as `ongoing` (triggering a single alert per smog episode) and normal readings as `omitted` (stored for API querying without alert spam). |
 | `amsm-fuel` | `fuel_price` | `events` | `0 */2 * * *` | **AMSM (Auto Moto Association)** | Fetches retail fuel prices (`ЕУРОСУПЕР БС-95`, `ЕУРОСУПЕР БС-98`, `ЕУРОДИЗЕЛ`) in MKD and EUR. Hashes the active price decision so new events and alerts are only dispatched when retail prices change, automatically superseding the previous price record. |

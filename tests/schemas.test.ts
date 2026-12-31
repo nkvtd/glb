@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { amsmFuelResponseSchema } from '../src/core/validation/amsm-fuel.js';
 import { emscResponseSchema } from '../src/core/validation/emsc.js';
+import { esmHeatingResponseSchema } from '../src/core/validation/esm-heating.js';
 import { evnResponseSchema } from '../src/core/validation/evn.js';
 import { iodaSignalsResponseSchema } from '../src/core/validation/ioda.js';
 import { meteoalarmResponseSchema } from '../src/core/validation/meteoalarm.js';
@@ -27,6 +28,7 @@ import {
     alert,
     debrcaPost,
     emscFeature,
+    esmHeatingPost,
     fuel,
     gevgelijaPost,
     ilindenPost,
@@ -852,5 +854,54 @@ describe('opstinaGevgelijaResponseSchema', () => {
             opstinaGevgelijaResponseSchema.safeParse({}).success,
             false,
         );
+    });
+});
+
+describe('esmHeatingResponseSchema', () => {
+    it('parses WordPress posts with date_gmt', () => {
+        assert.equal(
+            at(esmHeatingResponseSchema.parse([esmHeatingPost]), 0).id,
+            3917,
+        );
+    });
+
+    it('rejects non-integer ids, missing fields and non-array payloads', () => {
+        assert.equal(
+            esmHeatingResponseSchema.safeParse([
+                { ...esmHeatingPost, id: '3917' },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            esmHeatingResponseSchema.safeParse([
+                { ...esmHeatingPost, id: 3917.5 },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            esmHeatingResponseSchema.safeParse([
+                { ...esmHeatingPost, date_gmt: undefined },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            esmHeatingResponseSchema.safeParse([
+                { ...esmHeatingPost, link: undefined },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            esmHeatingResponseSchema.safeParse([
+                { ...esmHeatingPost, title: {} },
+            ]).success,
+            false,
+        );
+        assert.equal(
+            esmHeatingResponseSchema.safeParse([
+                { ...esmHeatingPost, content: { protected: false } },
+            ]).success,
+            false,
+        );
+        assert.equal(esmHeatingResponseSchema.safeParse({}).success, false);
     });
 });

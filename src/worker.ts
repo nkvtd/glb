@@ -7,6 +7,7 @@ import { ScrapingOrchestrator } from './modules/scraping/orchestrator.js';
 import { PlaceResolver } from './modules/scraping/place-resolver.js';
 import { AmsmFuelStrategy } from './modules/scraping/strategies/amsm-fuel.strategy.js';
 import { EmscStrategy } from './modules/scraping/strategies/emsc.strategy.js';
+import { EsmHeatingStrategy } from './modules/scraping/strategies/esm-heating.strategy.js';
 import { EvnStrategy } from './modules/scraping/strategies/evn.strategy.js';
 import { IodaEventsStrategy } from './modules/scraping/strategies/ioda-events.strategy.js';
 import { IodaReportsStrategy } from './modules/scraping/strategies/ioda-reports.strategy.js';
@@ -145,6 +146,11 @@ async function main() {
             'https://uhmr.gov.mk/aktuelni-podatoci/',
             '*/30 * * * *',
             municipalityResolver,
+        ),
+        new EsmHeatingStrategy(
+            'https://esm-snabduvanje.mk/?rest_route=/wp/v2/posts&per_page=20&_fields=id,date,date_gmt,link,title,content',
+            '*/30 * * * *',
+            placeResolver,
         ),
     ];
 
