@@ -63,10 +63,9 @@ const DAY_RE = /(\d{1,2})\.(\d{1,2})\.(\d{4})/u;
 const TIME_RE =
     /од\s+(\d{1,2})(?:[:.](\d{2}))?\s*(?:часот\s+)?до\s+(\d{1,2})(?:[:.](\d{2}))?/iu;
 
-type Classification = 'all-clear' | 'ban' | 'outage';
+type Classification = 'ban' | 'outage';
 
 const TITLE_SUBJECTS: Record<Classification, string> = {
-    'all-clear': 'Водата е безбедна за пиење',
     ban: 'Забрана за вода за пиење',
     outage: 'Прекин во водоснабдувањето',
 };
@@ -171,9 +170,9 @@ export class OpstinaKrivogastaniStrategy
     }
 
     private classify(combined: string): Classification | null {
-        if (BAN_LIFT_RE.test(combined)) return 'all-clear';
+        if (BAN_LIFT_RE.test(combined)) return null;
         if (BAN_RE.test(combined)) return 'ban';
-        if (ALL_CLEAR_RE.test(combined)) return 'all-clear';
+        if (ALL_CLEAR_RE.test(combined)) return null;
         if (OUTAGE_RE.test(combined)) return 'outage';
         return null;
     }
@@ -185,14 +184,6 @@ export class OpstinaKrivogastaniStrategy
         now: Date,
         closed: boolean,
     ): EventWindow {
-        if (classification === 'all-clear') {
-            return {
-                startsAt: publishDate,
-                endsAt: null,
-                status: 'omitted',
-            };
-        }
-
         if (classification === 'ban') {
             return {
                 startsAt: publishDate,

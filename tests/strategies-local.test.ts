@@ -2470,7 +2470,7 @@ describe('OpstinaDebrcaStrategy', () => {
             });
         });
 
-        it('stores water-safe lab verdicts as omitted with PDF attachments stripped', async () => {
+        it('emits no standalone rows for water-safe lab verdicts even when they cite a date', async () => {
             await withFrozenClock(frozenNow, async () => {
                 const parsed = await strategy.parse([
                     {
@@ -2484,55 +2484,153 @@ describe('OpstinaDebrcaStrategy', () => {
                         },
                         content: {
                             rendered:
-                                '<p>Врз основа на извршените испитувања на квалитетот на водата за пиење од водоводните системи во селата Волино, Горенци, Мешеишта, Оровник, Подмоље и Требеништа и добиените лабораториски резултати, констатирано е дека водата од наведените водоводни системи е <strong>здравствено исправна и безбедна за консумирање</strong>.</p>\n<p>Граѓаните од овие населени места можат слободно да ја користат водата за пиење и за секојдневните потреби.</p>\n<p>Општина Дебрца и ЈКП Дебрца и понатаму ќе продолжат со следење и контрола на квалитетот на водата, со цел заштита на здравјето на населението.</p>\n<p>&nbsp;</p>\n<p>Прилог детални извештаи по населени места:</p>\n<p><a href="https://debrca.gov.mk/wp-content/uploads/2026/10/подмоље.pdf" target="_blank" rel="noopener">подмоље</a></p>\n<p><a href="https://debrca.gov.mk/wp-content/uploads/2026/10/требеништа.pdf" target="_blank" rel="noopener">требеништа</a></p>\n<p style="text-align: right;">Општина Дебрца</p>\n<p style="text-align: right;">ЈКП Дебрца</p>\n',
+                                '<p>Врз основа на извршените испитувања на 29.10.2026 година на квалитетот на водата за пиење од водоводните системи во селата Волино, Горенци, Мешеишта, Оровник, Подмоље и Требеништа и добиените лабораториски резултати, констатирано е дека водата од наведените водоводни системи е <strong>здравствено исправна и безбедна за консумирање</strong>.</p>\n<p>Граѓаните од овие населени места можат слободно да ја користат водата за пиење и за секојдневните потреби.</p>\n<p>Прилог детални извештаи по населени места:</p>\n<p><a href="https://debrca.gov.mk/wp-content/uploads/2026/10/подмоље.pdf" target="_blank" rel="noopener">подмоље</a></p>\n<p style="text-align: right;">Општина Дебрца</p>\n',
                         },
                     },
                 ]);
-                assert.equal(parsed.length, 6);
-
-                const verdict = at(parsed, 0);
-                assert.equal(verdict.status, 'omitted');
-                assert.equal(verdict.endsAt, null);
-                assert.equal(
-                    verdict.title,
-                    'Водата е безбедна за пиење: Волино',
-                );
-                assert.equal(verdict.locationLabel, 'Волино, Дебрца');
-                assert.doesNotMatch(present(verdict.description), /\.pdf/iu);
-                assert.doesNotMatch(
-                    present(verdict.description),
-                    /Прилог\s+детални\s+извештаи/iu,
-                );
-                assert.match(
-                    present(verdict.description),
-                    /здравствено исправна и безбедна за консумирање\.$/,
-                );
-                const verdictVillages = [
-                    'Волино',
-                    'Горенци',
-                    'Мешеишта',
-                    'Оровник',
-                    'Подмоље',
-                    'Требеништа',
-                ];
-                for (const [index, village] of verdictVillages.entries()) {
-                    const row = at(parsed, index);
-                    assert.equal(row.status, 'omitted');
-                    assert.equal(
-                        row.title,
-                        `Водата е безбедна за пиење: ${village}`,
-                    );
-                    assert.equal(row.locationLabel, `${village}, Дебрца`);
-                    assert.equal(
-                        row.externalId,
-                        hashExternalId(10336, village.toLowerCase()),
-                    );
-                }
-                assert.equal(
-                    new Set(parsed.map((row) => row.externalId)).size,
-                    parsed.length,
-                );
+                assert.deepEqual(parsed, []);
             });
+        });
+
+        it('closes matching village bans with a newer water-safe lab verdict without emitting all-clear rows', async () => {
+            await withFrozenClock(
+                new Date('2026-11-20T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        {
+                            id: 10378,
+                            date: '2026-11-17T15:12:05',
+                            date_gmt: '2026-11-17T14:12:05',
+                            link: 'https://debrca.gov.mk/ban-arbinovo-volino-trebenishta/',
+                            title: {
+                                rendered:
+                                    'Известување до населени места Арбиново, Волино и Требеништа за заматеност за водата за пиење',
+                            },
+                            content: {
+                                rendered:
+                                    '<p>Поради заматеност, водата да не се користи за пиење до стабилизирање на состојбата.</p><p>Прилог детални извештаи по населени места:</p><p><a href="https://debrca.gov.mk/wp-content/uploads/2026/11/arbinovo.pdf">arbinovo</a></p>',
+                            },
+                        },
+                        {
+                            id: 10390,
+                            date: '2026-11-19T10:00:00',
+                            date_gmt: '2026-11-19T09:00:00',
+                            link: 'https://debrca.gov.mk/safe-volino-trebenishta/',
+                            title: {
+                                rendered:
+                                    'Соопштение за испитување на квалитетот на водата за селата Волино и Требеништа',
+                            },
+                            content: {
+                                rendered:
+                                    '<p>Врз основа на испитувањата од 18.11.2026, водата е здравствено исправна и безбедна за пиење.</p>',
+                            },
+                        },
+                    ]);
+                    assert.equal(parsed.length, 3);
+
+                    const arbinovo = at(parsed, 0);
+                    assert.equal(arbinovo.locationLabel, 'Арбиново, Дебрца');
+                    assert.equal(arbinovo.status, 'ongoing');
+                    assert.equal(arbinovo.endsAt, null);
+                    assert.doesNotMatch(
+                        present(arbinovo.description),
+                        /\.pdf/iu,
+                    );
+                    assert.doesNotMatch(
+                        present(arbinovo.description),
+                        /Прилог\s+детални\s+извештаи/iu,
+                    );
+
+                    for (const [index, village] of [
+                        'Волино',
+                        'Требеништа',
+                    ].entries()) {
+                        const row = at(parsed, 1 + index);
+                        assert.equal(row.locationLabel, `${village}, Дебрца`);
+                        assert.equal(row.status, 'ended');
+                        assert.equal(
+                            row.endsAt?.toISOString(),
+                            '2026-11-19T09:00:00.000Z',
+                        );
+                    }
+                },
+            );
+        });
+
+        it('closes village bans with a newer municipality-wide verdict, ignores older verdicts, and stays ban-dominant on mixed text', async () => {
+            await withFrozenClock(
+                new Date('2026-11-20T12:00:00.000Z'),
+                async () => {
+                    const parsed = await strategy.parse([
+                        {
+                            id: 10401,
+                            date: '2026-11-15T10:00:00',
+                            date_gmt: '2026-11-15T09:00:00',
+                            link: 'https://debrca.gov.mk/old-all-clear/',
+                            title: {
+                                rendered: 'Соопштение за квалитетот на водата',
+                            },
+                            content: {
+                                rendered:
+                                    '<p>Водата во општината е здравствено исправна.</p>',
+                            },
+                        },
+                        {
+                            id: 10402,
+                            date: '2026-11-17T10:00:00',
+                            date_gmt: '2026-11-17T09:00:00',
+                            link: 'https://debrca.gov.mk/ban-mixed/',
+                            title: {
+                                rendered:
+                                    'Известување за заматеност во с.Волино',
+                            },
+                            content: {
+                                rendered:
+                                    '<p>Водата од главниот систем е здравствено исправна, но водата во с.Волино да не се користи за пиење до стабилизирање на состојбата.</p>',
+                            },
+                        },
+                    ]);
+                    assert.equal(parsed.length, 1);
+                    assert.equal(at(parsed, 0).status, 'ongoing');
+                    assert.equal(at(parsed, 0).endsAt, null);
+
+                    const closed = await strategy.parse([
+                        {
+                            id: 10402,
+                            date: '2026-11-17T10:00:00',
+                            date_gmt: '2026-11-17T09:00:00',
+                            link: 'https://debrca.gov.mk/ban-mixed/',
+                            title: {
+                                rendered:
+                                    'Известување за заматеност во с.Волино',
+                            },
+                            content: {
+                                rendered:
+                                    '<p>Поради заматеност, водата во с.Волино да не се користи за пиење до стабилизирање на состојбата.</p>',
+                            },
+                        },
+                        {
+                            id: 10403,
+                            date: '2026-11-18T10:00:00',
+                            date_gmt: '2026-11-18T09:00:00',
+                            link: 'https://debrca.gov.mk/muni-all-clear/',
+                            title: {
+                                rendered: 'Соопштение за квалитетот на водата',
+                            },
+                            content: {
+                                rendered:
+                                    '<p>Водата во општината е здравствено исправна.</p>',
+                            },
+                        },
+                    ]);
+                    assert.equal(closed.length, 1);
+                    assert.equal(at(closed, 0).status, 'ended');
+                    assert.equal(
+                        at(closed, 0).endsAt?.toISOString(),
+                        '2026-11-18T09:00:00.000Z',
+                    );
+                },
+            );
         });
 
         it('parses explicit body dates into real windows with derived statuses', async () => {
@@ -4448,7 +4546,7 @@ describe('OpstinaStrumicaStrategy', () => {
             );
         });
 
-        it('keeps a bare all-clear that only says the water is safe to drink', async () => {
+        it('emits no standalone rows for a bare all-clear that only says the water is safe to drink', async () => {
             await withFrozenClock(
                 new Date('2026-11-18T12:00:00.000Z'),
                 async () => {
@@ -4460,8 +4558,7 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-17T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 1);
-                    assert.equal(at(parsed, 0).status, 'omitted');
+                    assert.deepEqual(parsed, []);
                 },
             );
         });
@@ -4489,7 +4586,7 @@ describe('OpstinaStrumicaStrategy', () => {
             );
         });
 
-        it('stores all-clear lab verdicts as omitted and never ongoing', async () => {
+        it('emits no standalone rows for all-clear lab verdicts', async () => {
             await withFrozenClock(
                 new Date('2026-10-23T12:00:00.000Z'),
                 async () => {
@@ -4497,13 +4594,7 @@ describe('OpstinaStrumicaStrategy', () => {
                         strumicaAllClearPost,
                         vejusaAllClearPost,
                     ]);
-                    assert.equal(parsed.length, 2);
-
-                    for (const report of parsed) {
-                        assert.equal(report.status, 'omitted');
-                        assert.equal(report.endsAt, null);
-                        assert.notEqual(report.status, 'ongoing');
-                    }
+                    assert.deepEqual(parsed, []);
                 },
             );
         });
@@ -4537,7 +4628,7 @@ describe('OpstinaStrumicaStrategy', () => {
                         strumicaPost,
                         strumicaAllClearPost,
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 1);
 
                     const ban = at(parsed, 0);
                     assert.equal(ban.status, 'ended');
@@ -4547,9 +4638,6 @@ describe('OpstinaStrumicaStrategy', () => {
                         new Date('2026-10-22T08:45:51.000Z').getTime(),
                     );
                     assert.equal(ban.locationLabel, 'Стадионот, Струмица');
-
-                    const allClear = at(parsed, 1);
-                    assert.equal(allClear.status, 'omitted');
                 },
             );
         });
@@ -4562,14 +4650,13 @@ describe('OpstinaStrumicaStrategy', () => {
                         villageBanPost,
                         vejusaAllClearPost,
                     ]);
-                    assert.equal(parsed.length, 5);
+                    assert.equal(parsed.length, 4);
 
                     for (const index of [0, 1, 2, 3]) {
                         const ban = at(parsed, index);
                         assert.equal(ban.status, 'ongoing');
                         assert.equal(ban.endsAt, null);
                     }
-                    assert.equal(at(parsed, 4).status, 'omitted');
                 },
             );
         });
@@ -4592,12 +4679,11 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-12T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 1);
 
                     const ban = at(parsed, 0);
                     assert.equal(ban.status, 'ongoing');
                     assert.equal(ban.endsAt, null);
-                    assert.equal(at(parsed, 1).status, 'omitted');
                 },
             );
         });
@@ -4620,7 +4706,7 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-12T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 1);
 
                     const ban = at(parsed, 0);
                     assert.equal(ban.status, 'ended');
@@ -4650,33 +4736,19 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-10T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 4);
+                    assert.equal(parsed.length, 2);
 
                     for (const [index, village] of [
                         'Рич',
                         'Белотино',
                     ].entries()) {
-                        const allClear = at(parsed, index);
-                        assert.equal(allClear.status, 'omitted');
-                        assert.equal(
-                            allClear.title,
-                            `Водата е безбедна за пиење: ${village}`,
-                        );
-                        assert.equal(
-                            allClear.locationLabel,
-                            `${village}, Струмица`,
-                        );
-                        assert.equal(
-                            allClear.externalId,
-                            hashExternalId(90050, village.toLowerCase()),
-                        );
-
-                        const ban = at(parsed, 2 + index);
+                        const ban = at(parsed, index);
                         assert.equal(ban.status, 'ended');
                         assert.equal(
                             present(ban.endsAt).getTime(),
                             new Date('2026-11-17T10:00:00.000Z').getTime(),
                         );
+                        assert.equal(ban.locationLabel, `${village}, Струмица`);
                         assert.equal(
                             ban.externalId,
                             hashExternalId(90051, village.toLowerCase()),
@@ -4723,7 +4795,7 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-12T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 3);
+                    assert.equal(parsed.length, 1);
 
                     const ban = at(parsed, 0);
                     assert.equal(ban.status, 'ended');
@@ -4731,8 +4803,6 @@ describe('OpstinaStrumicaStrategy', () => {
                         present(ban.endsAt).getTime(),
                         new Date('2026-11-12T10:00:00.000Z').getTime(),
                     );
-                    assert.equal(at(parsed, 1).status, 'omitted');
-                    assert.equal(at(parsed, 2).status, 'omitted');
                 },
             );
         });
@@ -4755,7 +4825,7 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-12T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 3);
+                    assert.equal(parsed.length, 2);
 
                     const ricBan = at(parsed, 0);
                     assert.equal(ricBan.locationLabel, 'Рич, Струмица');
@@ -4769,8 +4839,6 @@ describe('OpstinaStrumicaStrategy', () => {
                     assert.equal(popcevoBan.locationLabel, 'Попчево, Струмица');
                     assert.equal(popcevoBan.status, 'ongoing');
                     assert.equal(popcevoBan.endsAt, null);
-
-                    assert.equal(at(parsed, 2).status, 'omitted');
                 },
             );
         });
@@ -4815,7 +4883,7 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-12T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 1);
 
                     const ban = at(parsed, 0);
                     assert.equal(ban.status, 'ended');
@@ -4958,12 +5026,11 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-12T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 1);
 
                     const ban = at(parsed, 0);
                     assert.equal(ban.status, 'ongoing');
                     assert.equal(ban.endsAt, null);
-                    assert.equal(at(parsed, 1).status, 'omitted');
                 },
             );
         });
@@ -4981,12 +5048,11 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-10-07T10:00:00',
                         ),
                     ]);
-                    assert.equal(parsed.length, 2);
+                    assert.equal(parsed.length, 1);
 
                     const ban = at(parsed, 0);
                     assert.equal(ban.status, 'ongoing');
                     assert.equal(ban.endsAt, null);
-                    assert.equal(at(parsed, 1).status, 'omitted');
                 },
             );
         });
@@ -5149,16 +5215,16 @@ describe('OpstinaStrumicaStrategy', () => {
             );
         });
 
-        it('drops the unpunctuated analysis header from an all-clear description', async () => {
+        it('drops the unpunctuated analysis header from a ban description', async () => {
             await withFrozenClock(
                 new Date('2026-11-18T12:00:00.000Z'),
                 async () => {
                     const parsed = await strategy.parse([
                         makePost(
                             90120,
-                            'Новите анализи потврдија: Водата за пиење во Рич и Белотино е безбедна',
-                            '<p>Новите анализи покажаа дека водата во Рич и Белотино е безбедна за пиење</p>\n<p>Од водата во населените места Рич и Белотино беа земени нови примероци и врз основа на микробиолошкиот и физичко – хемискиот лабораториски наод е утврдено дека водата е здравствено исправна и може да се користи за пиење.</p>',
-                            '2026-07-30T12:40:40',
+                            'Новите анализи потврдија: Водата за пиење во Рич и Белотино не е исправна',
+                            '<p>Новите анализи покажаа дека водата во Рич и Белотино не е исправна за пиење</p>\n<p>Од водата во населените места Рич и Белотино беа земени нови примероци и врз основа на микробиолошкиот и физичко – хемискиот лабораториски наод е утврдено дека водата не е здравствено исправна и не смее да се пие.</p>',
+                            '2026-11-17T12:40:40',
                         ),
                     ]);
                     const description = present(at(parsed, 0).description);
@@ -5182,7 +5248,7 @@ describe('OpstinaStrumicaStrategy', () => {
                         makePost(
                             90121,
                             'Известување за водата во Рич',
-                            'Општина Струмица известува дека водата е безбедна за пиење',
+                            'Општина Струмица известува дека водата не е исправна за пиење',
                             '2026-11-17T10:00:00',
                         ),
                     ]);
@@ -5273,11 +5339,17 @@ describe('OpstinaStrumicaStrategy', () => {
             });
         });
 
-        it('treats a longer ban-lift phrasing as an all-clear', async () => {
+        it('treats a longer ban-lift phrasing as an all-clear and closes an older ban', async () => {
             await withFrozenClock(
                 new Date('2026-11-18T12:00:00.000Z'),
                 async () => {
                     const parsed = await strategy.parse([
+                        makePost(
+                            90015,
+                            'Забрана за користење на водата за пиење во Рич',
+                            'Се забранува користењето на вода за пиење.',
+                            '2026-11-15T10:00:00',
+                        ),
                         makePost(
                             90014,
                             'Забрана за користење на водата за пиење во Рич',
@@ -5285,8 +5357,13 @@ describe('OpstinaStrumicaStrategy', () => {
                             '2026-11-17T10:00:00',
                         ),
                     ]);
+                    assert.equal(parsed.length, 1);
                     const report = at(parsed, 0);
-                    assert.equal(report.status, 'omitted');
+                    assert.equal(report.status, 'ended');
+                    assert.equal(
+                        report.endsAt?.toISOString(),
+                        '2026-11-17T10:00:00.000Z',
+                    );
                 },
             );
         });
@@ -5316,9 +5393,15 @@ describe('OpstinaStrumicaStrategy', () => {
 
         it('decodes entities, caps prose, drops the рроор artifact and keeps the raw title', async () => {
             await withFrozenClock(
-                new Date('2026-10-23T12:00:00.000Z'),
+                new Date('2026-09-22T12:00:00.000Z'),
                 async () => {
-                    const parsed = await strategy.parse([strumicaAllClearPost]);
+                    const artifactBanPost = makePost(
+                        5743,
+                        'Водата од чесмата на Стадионот во Струмица не е исправна за пиење',
+                        '<p>Општина Струмица ги информира граѓаните дека водата од чесмата на Стадионот &#8211; бушен бунар во Струмица не е исправна за пиење.<br />\nрроор</p>',
+                        '2026-09-21T10:45:51',
+                    );
+                    const parsed = await strategy.parse([artifactBanPost]);
                     const report = at(parsed, 0);
                     const description = present(report.description);
 
@@ -5332,11 +5415,11 @@ describe('OpstinaStrumicaStrategy', () => {
                     assert.doesNotMatch(description, /рроор/u);
                     assert.equal(report.municipalityCode, 'MK0041000');
                     assert.deepEqual(report.rawPayload, {
-                        postId: 5742,
-                        date: '2026-10-22T10:45:51',
-                        dateGmt: '2026-10-22T08:45:51',
-                        link: 'https://strumica.gov.mk/водата-од-чесмата-на-стадионот-е-безбедна/',
-                        title: 'Водата од чесмата на Стадионот во Струмица е безбедна и исправна за пиење',
+                        postId: 5743,
+                        date: '2026-09-21T10:45:51',
+                        dateGmt: '2026-09-21T10:45:51',
+                        link: 'https://strumica.gov.mk/post-5743/',
+                        title: 'Водата од чесмата на Стадионот во Струмица не е исправна за пиење',
                     });
                 },
             );
@@ -5608,7 +5691,7 @@ describe('OpstinaKrivogastaniStrategy', () => {
             assert.equal(at(after, 0).status, 'ended');
         });
 
-        it('stores an all-clear as omitted and never ongoing', async () => {
+        it('emits no standalone rows for an all-clear or ban lift', async () => {
             const parsed = await withFrozenClock(
                 new Date('2026-11-18T12:00:00.000Z'),
                 () =>
@@ -5619,13 +5702,15 @@ describe('OpstinaKrivogastaniStrategy', () => {
                             'Општина Кривогаштани известува дека водата во населено место Крушеани е здравствено исправна и безбедна за пиење.',
                             '2026-11-17T10:00:00',
                         ),
+                        makePost(
+                            91009,
+                            'Укината забраната во Крушеани',
+                            'Општина Кривогаштани известува дека забраната за вода за пиење е укината.',
+                            '2026-11-17T11:00:00',
+                        ),
                     ]),
             );
-            const report = at(parsed, 0);
-            assert.equal(report.status, 'omitted');
-            assert.equal(report.endsAt, null);
-            assert.notEqual(report.status, 'ongoing');
-            assert.equal(report.title, 'Водата е безбедна за пиење: Крушеани');
+            assert.deepEqual(parsed, []);
         });
 
         it('drops electricity notices before any water matching', async () => {
@@ -6264,21 +6349,26 @@ describe('OpstinaGevgelijaStrategy', () => {
             assert.equal(report.locationLabel, 'Негорци, Гевгелија');
         });
 
-        it('stores an all-clear as omitted and never ongoing', async () => {
-            const post = makePost(
-                92021,
-                'Водата во Негорци е здравствено исправна',
-                'Општина Гевгелија известува дека водата во Негорци е здравствено исправна и безбедна за пиење.',
-                '2026-11-17T10:00:00',
-            );
+        it('emits no standalone rows for an all-clear or ban lift', async () => {
             const parsed = await withFrozenClock(
                 new Date('2026-11-18T12:00:00.000Z'),
-                () => strategy.parse([post]),
+                () =>
+                    strategy.parse([
+                        makePost(
+                            92021,
+                            'Водата во Негорци е здравствено исправна',
+                            'Општина Гевгелија известува дека водата во Негорци е здравствено исправна и безбедна за пиење.',
+                            '2026-11-17T10:00:00',
+                        ),
+                        makePost(
+                            92029,
+                            'Укината забраната во Негорци',
+                            'Општина Гевгелија известува дека забраната за вода за пиење е укината.',
+                            '2026-11-17T11:00:00',
+                        ),
+                    ]),
             );
-            const report = at(parsed, 0);
-            assert.equal(report.status, 'omitted');
-            assert.notEqual(report.status, 'ongoing');
-            assert.equal(report.title, 'Водата е безбедна за пиење: Негорци');
+            assert.deepEqual(parsed, []);
         });
 
         it('maps the regional road regime onto a timed road report', async () => {

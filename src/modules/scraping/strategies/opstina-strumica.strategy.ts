@@ -62,10 +62,10 @@ const DAY_RE = /(\d{1,2})\.(\d{1,2})\.(\d{4})/u;
 const TIME_RE =
     /од\s+(\d{1,2})(?::(\d{2}))?\s*(?:часот\s+)?до\s+(\d{1,2})(?::(\d{2}))?/iu;
 
-type StrumicaClass = 'all-clear' | 'outage' | 'ban';
+type IncidentClass = 'outage' | 'ban';
+type StrumicaClass = IncidentClass | 'all-clear';
 
-const TITLE_SUBJECTS: Record<StrumicaClass, string> = {
-    'all-clear': 'Водата е безбедна за пиење',
+const TITLE_SUBJECTS: Record<IncidentClass, string> = {
     outage: 'Прекин во водоснабдувањето',
     ban: 'Забрана за вода за пиење',
 };
@@ -171,41 +171,46 @@ export class OpstinaStrumicaStrategy
             }));
         });
 
-        return entries.map((entry) => {
-            const placeRef = this.placeResolver.resolve(
-                STRUMICA_MUNICIPALITY_CODE,
-                entry.location.label,
-            );
-            return {
-                externalId: entry.isMultiLocation
-                    ? hashExternalId(
-                          entry.post.id,
-                          entry.location.location.toLowerCase(),
-                      )
-                    : hashExternalId(entry.post.id),
-                source: this.source,
-                category: this.category,
-                title: `${TITLE_SUBJECTS[entry.classification]}: ${entry.location.location}`,
-                description: this.describe(
-                    entry.title,
-                    entry.post.content.rendered,
-                ),
-                municipalityCode: STRUMICA_MUNICIPALITY_CODE,
-                locationLabel: entry.location.label,
-                geom: placeRef
-                    ? formatEwktPoint(placeRef.lng, placeRef.lat)
-                    : null,
-                ...this.windowFor(entry, entries, now),
-                observedAt: now,
-                rawPayload: {
-                    postId: entry.post.id,
-                    date: entry.post.date.trim(),
-                    dateGmt: entry.post.date_gmt.trim(),
-                    link: entry.post.link.trim(),
-                    title: entry.title,
-                },
-            };
-        });
+        return entries
+            .filter(
+                (entry): entry is Entry & { classification: IncidentClass } =>
+                    entry.classification !== 'all-clear',
+            )
+            .map((entry) => {
+                const placeRef = this.placeResolver.resolve(
+                    STRUMICA_MUNICIPALITY_CODE,
+                    entry.location.label,
+                );
+                return {
+                    externalId: entry.isMultiLocation
+                        ? hashExternalId(
+                              entry.post.id,
+                              entry.location.location.toLowerCase(),
+                          )
+                        : hashExternalId(entry.post.id),
+                    source: this.source,
+                    category: this.category,
+                    title: `${TITLE_SUBJECTS[entry.classification]}: ${entry.location.location}`,
+                    description: this.describe(
+                        entry.title,
+                        entry.post.content.rendered,
+                    ),
+                    municipalityCode: STRUMICA_MUNICIPALITY_CODE,
+                    locationLabel: entry.location.label,
+                    geom: placeRef
+                        ? formatEwktPoint(placeRef.lng, placeRef.lat)
+                        : null,
+                    ...this.windowFor(entry, entries, now),
+                    observedAt: now,
+                    rawPayload: {
+                        postId: entry.post.id,
+                        date: entry.post.date.trim(),
+                        dateGmt: entry.post.date_gmt.trim(),
+                        link: entry.post.link.trim(),
+                        title: entry.title,
+                    },
+                };
+            });
     }
 
     private classify(combined: string, title: string): StrumicaClass | null {
@@ -221,15 +226,11 @@ export class OpstinaStrumicaStrategy
         return null;
     }
 
-    private windowFor(entry: Entry, entries: Entry[], now: Date): EventWindow {
-        if (entry.classification === 'all-clear') {
-            return {
-                startsAt: entry.publishDate,
-                endsAt: null,
-                status: 'omitted',
-            };
-        }
-
+    private windowFor(
+        entry: Entry & { classification: IncidentClass },
+        entries: Entry[],
+        now: Date,
+    ): EventWindow {
         const dated =
             entry.classification === 'ban'
                 ? null

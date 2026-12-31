@@ -31,7 +31,7 @@ const WATER_RE =
     /водовод|водоснабд|вода\s+за\s+пиење|пиење\s+на\s+водата|квалитет(?:от)?\s+на\s+водата|заматеност|матност/iu;
 
 const WATER_SAFE_RE =
-    /здравствено\s+исправна|слободно\s+да\s+ја\s+користат\s+водата/iu;
+    /(?<!не\s+е\s+)здравствено\s+исправна|(?<!не\s+е\s+)безбедна\s+(?:и\s+исправна\s+)?за\s+пиење|слободно\s+да\s+ја\s+користат\s+водата/iu;
 
 const CLOSED_RE = /нормализиран|завршен|пуштен(?:о)?|безбедна/iu;
 
@@ -92,6 +92,10 @@ export class OpstinaDebrcaStrategy
     ): Promise<OpstinaDebrcaReportInsert[]> {
         const now = new Date();
         const results: OpstinaDebrcaReportInsert[] = [];
+        const allClears: Array<{
+            publishDate: Date;
+            labels: Set<string> | null;
+        }> = [];
         for (const post of posts) {
             const publishDate = parseWordPressPublishDate(post);
             if (!publishDate) continue;
@@ -101,6 +105,23 @@ export class OpstinaDebrcaStrategy
             const combined = `${title} ${body}`;
             if (NOISE_RE.test(combined) || !WATER_RE.test(combined)) continue;
             const villages = expandPlaceList(this.extractLocation(title, body));
+            if (
+                !OPEN_ENDED_BAN_RE.test(combined) &&
+                WATER_SAFE_RE.test(combined)
+            ) {
+                allClears.push({
+                    publishDate,
+                    labels:
+                        villages.length === 0
+                            ? null
+                            : new Set(
+                                  villages.map(
+                                      (village) => `${village}, Дебрца`,
+                                  ),
+                              ),
+                });
+                continue;
+            }
             const targets = villages.length === 0 ? ['Дебрца'] : villages;
             for (const village of targets) {
                 const locationLabel =
@@ -136,6 +157,27 @@ export class OpstinaDebrcaStrategy
             }
         }
 
+        for (const row of results) {
+            if (row.endsAt !== null || !row.startsAt) continue;
+            let closedAt: Date | null = null;
+            for (const clear of allClears) {
+                if (clear.publishDate <= row.startsAt) continue;
+                if (
+                    clear.labels !== null &&
+                    (!row.locationLabel || !clear.labels.has(row.locationLabel))
+                ) {
+                    continue;
+                }
+                if (closedAt === null || clear.publishDate < closedAt) {
+                    closedAt = clear.publishDate;
+                }
+            }
+            if (closedAt !== null) {
+                row.endsAt = closedAt;
+                row.status = 'ended';
+            }
+        }
+
         return results;
     }
 
@@ -161,10 +203,6 @@ export class OpstinaDebrcaStrategy
                     { closed: isClosed },
                 ),
             };
-        }
-
-        if (WATER_SAFE_RE.test(combined)) {
-            return { startsAt: publishDate, endsAt: null, status: 'omitted' };
         }
 
         if (OPEN_ENDED_BAN_RE.test(combined)) {
@@ -268,10 +306,6 @@ export class OpstinaDebrcaStrategy
 
     private formatTitle(title: string, body: string, location: string): string {
         const combined = `${title} ${body}`;
-
-        if (WATER_SAFE_RE.test(combined)) {
-            return `Водата е безбедна за пиење: ${location}`;
-        }
 
         if (
             OPEN_ENDED_BAN_RE.test(combined) ||

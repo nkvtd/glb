@@ -80,7 +80,7 @@ const DAY_HOUR_RANGE_RE = new RegExp(
     'giu',
 );
 
-type WaterKind = 'ban' | 'all-clear' | 'outage';
+type WaterKind = 'ban' | 'outage';
 type RoadKind = 'regime' | 'closed';
 type Classification =
     | { category: 'water'; kind: WaterKind }
@@ -179,14 +179,10 @@ export class OpstinaGevgelijaStrategy
         if (ELECTRICITY_RE.test(title)) return null;
 
         if (WATER_SIGNAL_RE.test(combined)) {
-            if (BAN_LIFT_RE.test(combined)) {
-                return { category: 'water', kind: 'all-clear' };
-            }
+            if (BAN_LIFT_RE.test(combined)) return null;
             if (BAN_RE.test(combined))
                 return { category: 'water', kind: 'ban' };
-            if (ALL_CLEAR_RE.test(combined)) {
-                return { category: 'water', kind: 'all-clear' };
-            }
+            if (ALL_CLEAR_RE.test(combined)) return null;
             if (OUTAGE_RE.test(combined)) {
                 return { category: 'water', kind: 'outage' };
             }
@@ -213,13 +209,6 @@ export class OpstinaGevgelijaStrategy
         const ageMs = now.getTime() - publishDate.getTime();
 
         if (classification.category === 'water') {
-            if (classification.kind === 'all-clear') {
-                return {
-                    startsAt: publishDate,
-                    endsAt: null,
-                    status: 'omitted',
-                };
-            }
             if (classification.kind === 'ban') {
                 return {
                     startsAt: publishDate,
@@ -413,9 +402,6 @@ export class OpstinaGevgelijaStrategy
                     ? 'Времен режим на сообраќај'
                     : 'Сообраќајно известување';
             return `${subject}: ${location}`;
-        }
-        if (classification.kind === 'all-clear') {
-            return `Водата е безбедна за пиење: ${location}`;
         }
         if (classification.kind === 'outage') {
             return `Прекин во водоснабдувањето: ${location}`;
